@@ -3,19 +3,19 @@ import East from '@mui/icons-material/East';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import { Alert, Box, Button, Link, Skeleton, Stack, Typography } from '@mui/material';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GuestStepper } from '../../components/booking/GuestStepper';
 import { useContact, useSite } from '../../context/SiteDataContext';
 import { navigate } from '../../router';
 import { fonts } from '../../theme';
 import { ActivityIcon } from '../activityIcons';
 import { fetchTeeSheet } from '../api';
-import { DAY_PARTS, dayPartOf, fits, type DayPart, type Slot } from '../availability';
+import { closedMessage, DAY_PARTS, dayPartOf, fits, type DayPart, type Slot } from '../availability';
 import { bookHref, useBookingFlow } from '../BookingFlowContext';
 import { onlineActivities } from '../config';
 import { BookingSummary } from '../components/BookingSummary';
 import { DateStrip } from '../components/DateStrip';
-import { addDays, durationLabel, fromMinutes, shortDayLabel, timeLabel, toMinutes } from '../dates';
+import { addDays, durationLabel, fromMinutes, krabiNow, shortDayLabel, timeLabel, toMinutes } from '../dates';
 import { fromPrice, money, paymentNote, peopleLabel, plural, pricePerPerson } from '../pricing';
 import { STICKY_TOP } from '../../layoutConstants';
 
@@ -26,30 +26,77 @@ type Sheet = { status: 'loading' | 'ready'; slots: Slot[] } | { status: 'error';
 // a few minutes while the rest of the booking is filled in.
 export function TeeTimeStep() {
   const CONTACT = useContact();
-  const { activity, option, search, setSearch, time, selectTime, holdExpired, total, deposit } = useBookingFlow();
+  const site = useSite();
+  const { activity, option, search, setSearch, time, selectTime, releaseTime, holdExpired, total, deposit } = useBookingFlow();
   const [sheet, setSheet] = useState<Sheet>({ status: 'loading', slots: [] });
   const [dayPart, setDayPart] = useState<DayPart | 'all'>('all');
   const [attempt, setAttempt] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  /** Why the time this guest had picked was let go: it closed, or someone else booked it. */
+  const [lost, setLost] = useState<string | null>(null);
+  const shownKey = useRef('');
 
   // The address bar follows the search, so a reload or a shared link shows the same sheet.
   useEffect(() => {
     navigate(bookHref(search), { replace: true });
   }, [search]);
 
+  // A page left open: read the sheet again every minute and whenever the tab
+  // comes back, so starts that have closed or filled drop off.
   useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'visible') setRefresh((n) => n + 1);
+    };
+    const id = window.setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, []);
+
+  useEffect(() => {
+    // Midnight went by with the page open: move on to today.
+    if (search.date < krabiNow().date) {
+      setSearch({});
+      return;
+    }
+    const key = `${search.activity}|${search.option}|${search.date}|${attempt}`;
+    // Refreshing the sheet already on screen happens quietly: no dimming, and a failed refresh keeps what's shown.
+    const quiet = shownKey.current === key;
     let cancelled = false;
-    setSheet((s) => ({ status: 'loading', slots: s.slots }));
+    if (!quiet) setSheet((s) => ({ status: 'loading', slots: s.slots }));
     fetchTeeSheet(search.activity, search.option, search.date)
       .then((slots) => {
-        if (!cancelled) setSheet({ status: 'ready', slots });
+        if (cancelled) return;
+        shownKey.current = key;
+        setSheet({ status: 'ready', slots });
       })
       .catch((error: Error) => {
-        if (!cancelled) setSheet({ status: 'error', slots: [], error: error.message });
+        if (cancelled || quiet) return;
+        shownKey.current = '';
+        setSheet({ status: 'error', slots: [], error: error.message });
       });
     return () => {
       cancelled = true;
     };
-  }, [search.activity, search.option, search.date, attempt]);
+  }, [search.activity, search.option, search.date, attempt, refresh]);
+
+  // Let go of a picked time the fresh sheet no longer offers.
+  useEffect(() => {
+    if (sheet.status !== 'ready' || !time) return;
+    const slot = sheet.slots.find((s) => s.time === time);
+    if (slot && fits(slot, search.players)) return;
+    releaseTime();
+    setLost(
+      slot
+        ? `Sorry — ${timeLabel(time)} has just been booked by someone else. Please pick another time below.`
+        : (closedMessage(search.date, time, site.club.booking.minLeadMinutes) ?? `${timeLabel(time)} can’t be booked online any more.`),
+    );
+  }, [sheet, time, search.players]);
+  useEffect(() => {
+    if (time) setLost(null);
+  }, [time]);
 
   const visible = sheet.slots.filter((slot) => dayPart === 'all' || dayPartOf(slot.time) === dayPart);
   const openCount = (part: DayPart | 'all') =>
@@ -63,7 +110,6 @@ export function TeeTimeStep() {
       Continue
     </Button>
   );
-  const site = useSite();
   const activities = onlineActivities(site);
   const byMessage = site.activities.filter((a) => !activities.includes(a));
   const people = activity.peopleNoun === 'person' ? 'People' : 'Players';
@@ -87,7 +133,12 @@ export function TeeTimeStep() {
           Pick what you’d like to play and a time that suits. We’ll hold it while you finish booking.
         </Typography>
 
-        {holdExpired && !time && (
+        {lost && !time && (
+          <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setLost(null)}>
+            {lost}
+          </Alert>
+        )}
+        {holdExpired && !time && !lost && (
           <Alert severity="warning" sx={{ mb: 2 }}>
             Your held time was released after a few minutes. It may still be free — pick it again below.
           </Alert>
@@ -271,7 +322,7 @@ export function TeeTimeStep() {
                     <Typography sx={{ color: 'text.secondary', mt: 1, mb: 2.5 }}>
                       {sheet.slots.length
                         ? 'Try another part of the day.'
-                        : 'Online booking closes an hour before each start. Try tomorrow — or ask us, we may squeeze you in.'}
+                        : `${site.club.booking.minLeadMinutes ? `Online booking closes ${durationLabel(site.club.booking.minLeadMinutes)} before each start. ` : ''}Try tomorrow — or ask us, we may squeeze you in.`}
                     </Typography>
                     <Stack direction="row" spacing={1.5} justifyContent="center">
                       {!sheet.slots.length && (

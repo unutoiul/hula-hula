@@ -81,7 +81,8 @@ export interface TeeSheetResponse {
 
 export interface ErrorResponse {
   error: string;
-  code?: 'taken' | 'invalid' | 'sold_out' | 'unavailable';
+  /** `closed`: the day or start has passed, or is too soon to book online. */
+  code?: 'taken' | 'closed' | 'invalid' | 'sold_out' | 'unavailable';
 }
 
 // ── Events ─────────────────────────────────────────────────────────────────

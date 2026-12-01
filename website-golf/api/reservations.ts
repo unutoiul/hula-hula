@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { buildSheet, fits, isBookableDay, rulesFrom } from '../src/booking/availability.ts';
+import { buildSheet, closedMessage, fits, isBookableDay, rulesFrom } from '../src/booking/availability.ts';
 import { contactLinks, EXPERIENCE_LEVELS, findActivity, pickupFor, rentalsFor } from '../src/booking/config.ts';
 import type { ErrorResponse, Guest, ReservationStarted } from '../src/booking/contract.ts';
 import { isISODate } from '../src/booking/dates.ts';
@@ -57,6 +57,9 @@ async function book(req: VercelRequest, res: VercelResponse) {
   const date = text(body.date, 10);
   const time = text(body.time, 5);
   const players = Number(body.players);
+  // Usually a page left open while the start, or the whole day, went by.
+  const closed = isISODate(date) && /^\d\d:\d\d$/.test(time) ? closedMessage(date, time, site.club.booking.minLeadMinutes) : null;
+  if (closed) return fail(409, closed, 'closed');
   if (
     !activity ||
     !option ||

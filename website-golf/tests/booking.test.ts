@@ -4,7 +4,7 @@
 // the browser, in /admin and in the api/ functions.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildSheet, fits, isBookableDay, rulesFrom } from '../src/booking/availability.ts';
+import { buildSheet, closedMessage, fits, isBookableDay, rulesFrom } from '../src/booking/availability.ts';
 import {
   clubRules,
   DEFAULT_CLUB,
@@ -182,6 +182,14 @@ describe('the tee sheet', () => {
     const online = buildSheet(golf, option(golf, '9'), day, [], [], { rules, now: later });
     assert.ok(online.every((slot) => toMinutes(slot.time) >= later.minutes + rules.minLeadMinutes));
     assert.equal(buildSheet(golf, option(golf, '9'), day, [], [], { rules, now: later, includePast: true })[0].time, golf.firstStart);
+  });
+  it('says why a start can no longer be booked online', () => {
+    const at = { date: '2026-12-01', minutes: 14 * 60 };
+    assert.match(closedMessage('2026-11-30', '15:00', 60, at)!, /day has already passed/);
+    assert.match(closedMessage('2026-12-01', '13:00', 60, at)!, /1:00 pm has already gone/);
+    assert.match(closedMessage('2026-12-01', '14:30', 60, at)!, /Online booking for 2:30 pm has closed .* 1 hour before/);
+    assert.equal(closedMessage('2026-12-01', '15:00', 60, at), null);
+    assert.equal(closedMessage('2026-12-02', '08:00', 60, at), null);
   });
   it('only opens the booking window', () => {
     assert.ok(isBookableDay(addDays(now.date, rules.windowDays), rules.windowDays, now));

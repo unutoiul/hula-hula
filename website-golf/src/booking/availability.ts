@@ -1,5 +1,5 @@
 import { weekdayIndex, type Activity, type ActivityOption, type ClubSettings } from './config.ts';
-import { addDays, daysBetween, fromMinutes, krabiNow, toMinutes } from './dates.ts';
+import { addDays, daysBetween, durationLabel, fromMinutes, krabiNow, timeLabel, toMinutes } from './dates.ts';
 
 // The tee sheet for one activity on one day, built from the bookings and
 // blocked times already in the database and the club's booking rules. The
@@ -49,6 +49,19 @@ export function bookableDays(windowDays: number, now = krabiNow()): string[] {
 export function isBookableDay(date: string, windowDays: number, now = krabiNow()): boolean {
   const ahead = daysBetween(now.date, date);
   return ahead >= 0 && ahead <= windowDays;
+}
+
+/**
+ * Why a start can no longer be booked online — its day has gone, or it starts
+ * sooner than the club's lead time — or null while it still can be. Says
+ * nothing about how full it is.
+ */
+export function closedMessage(date: string, time: string, minLeadMinutes: number, now = krabiNow()): string | null {
+  if (date < now.date) return 'That day has already passed. Please pick another day.';
+  if (date > now.date || toMinutes(time) >= now.minutes + minLeadMinutes) return null;
+  return toMinutes(time) <= now.minutes
+    ? `${timeLabel(time)} has already gone. Please pick a later time.`
+    : `Online booking for ${timeLabel(time)} has closed — we take bookings up to ${durationLabel(minLeadMinutes)} before the start. Please pick a later time.`;
 }
 
 /**

@@ -215,7 +215,7 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
       } catch (error) {
         return {
           error: error instanceof ApiError ? error.message : 'We couldn’t reach the booking system. Please try again, or WhatsApp us.',
-          taken: error instanceof ApiError && error.code === 'taken',
+          taken: error instanceof ApiError && (error.code === 'taken' || error.code === 'closed'),
         };
       }
     },
