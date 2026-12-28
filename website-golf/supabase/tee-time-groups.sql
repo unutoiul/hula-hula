@@ -120,6 +120,6 @@ begin
   return v_ref;
 end $$;
 
--- Golf: up to nine players online (three tee times). Staff can change this in
--- /admin → Activities & prices; bigger parties book by WhatsApp.
-update public.golf_activities set data = jsonb_set(data, '{maxPlayers}', '9') where id = 'golf';
+-- Golf and Fling Golf: up to nine players online (three tee times). Staff can
+-- change this in /admin → Activities & prices; bigger parties book by WhatsApp.
+update public.golf_activities set data = jsonb_set(data, '{maxPlayers}', '9') where id in ('golf', 'fling-golf');
