@@ -33,7 +33,6 @@ function ClubPage() {
   // overflow here (clip, unlike hidden, doesn't create a scroll container).
   return (
     <Box id="top" sx={{ overflowX: 'hidden', '@supports (overflow: clip)': { overflowX: 'clip' } }}>
-      <CookieConsent />
       <Header />
       <Box component="main" id="main-content" tabIndex={-1}>
         <Hero nextEvent={events[0]} />
@@ -139,11 +138,20 @@ function Routes() {
   );
 }
 
+// Asked on every public page, so a guest arriving from an ad straight onto
+// /book gets the choice too — not in the staff app, nor over a confirmation
+// opened from an email or a payment return (?key=…).
+function CookieChoice() {
+  const { pathname, query } = useLocation();
+  return pathname.startsWith('/admin') || query.has('key') ? null : <CookieConsent />;
+}
+
 function App() {
   return (
     <MotionPreferenceProvider>
       <SiteDataProvider>
         <Routes />
+        <CookieChoice />
       </SiteDataProvider>
     </MotionPreferenceProvider>
   );

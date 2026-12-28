@@ -313,6 +313,8 @@ describe('paying for a tee time', () => {
     resp_code: null,
     emailed_at: null,
     emails_claimed_at: null,
+    campaign: null as Record<string, string> | null,
+    ad_match: null as Record<string, string> | null,
   };
   const paysoOk = JSON.stringify({
     status: { statusCode: '2A002', message: 'ok' },
@@ -322,6 +324,7 @@ describe('paying for a tee time', () => {
   let rpc: { p_booking: Record<string, unknown> } | null;
   let patches: Record<string, unknown>[];
   let paysoBody: Record<string, unknown> | null;
+  let toMeta: Record<string, unknown>[];
 
   const world = ({
     payso = paysoOk,
@@ -329,16 +332,20 @@ describe('paying for a tee time', () => {
     row = pending,
     activities = DEFAULT_SITE.activities,
     settings = [],
+    refuse = '',
   }: {
     payso?: string;
     inquiry?: string;
     row?: typeof pending;
     activities?: typeof DEFAULT_SITE.activities;
     settings?: unknown[];
+    /** A column the database doesn't have (yet): patches that set it fail. */
+    refuse?: string;
   } = {}) => {
     rpc = null;
     patches = [];
     paysoBody = null;
+    toMeta = [];
     globalThis.fetch = (async (input: string, init?: RequestInit) => {
       const url = String(input);
       sent.push({ url, init });
@@ -351,11 +358,16 @@ describe('paying for a tee time', () => {
         return new Response(payso);
       }
       if (url.includes('orderdetailpost')) return new Response(inquiry);
+      if (url.startsWith('https://graph.facebook.com/')) {
+        toMeta.push(JSON.parse(String(init!.body)));
+        return Response.json({ events_received: 1 });
+      }
       if (url.includes('/golf_activities')) return Response.json(activities.map((a) => ({ id: a.id, data: a })));
       if (url.includes('/golf_settings')) return Response.json(settings);
       if (url.includes('/golf_blocks') || url.includes('select=start_time')) return Response.json([]);
       if (init?.method === 'PATCH') {
         const patch = JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (refuse && refuse in patch) return Response.json({ message: `column ${refuse} does not exist` }, { status: 400 });
         patches.push(patch);
         return Response.json([{ ...row, ...patch }]);
       }
@@ -387,10 +399,12 @@ describe('paying for a tee time', () => {
     );
     return result;
   };
-  const book = (rentals: Record<string, number> = {}) =>
+  const book = (rentals: Record<string, number> = {}, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
     call(reservations, {
       method: 'POST',
+      headers: { host: 'golf.test', ...headers },
       body: {
+        ...extra,
         activity: 'golf',
         option: option.id,
         date: day,
@@ -582,6 +596,91 @@ describe('paying for a tee time', () => {
     assert.equal((await call(reservations, { query: { ref: BOOKING, key } })).body.status, 'pending');
     world({ row: { ...pending, expires_at: new Date(Date.now() - 120_000).toISOString() } });
     assert.equal((await call(reservations, { query: { ref: BOOKING, key } })).body.status, 'expired');
+  });
+
+  describe('ad campaigns and Meta', () => {
+    const campaign = {
+      source: 'facebook',
+      medium: 'paid_social',
+      campaign: 'Golf - Dec',
+      content: 'Video 1',
+      term: '',
+      landing: '/book',
+      at: new Date().toISOString(),
+    };
+    const browser = { 'x-forwarded-for': '203.0.113.9, 10.0.0.1', 'user-agent': 'Mozilla/5.0 Test' };
+    const fbp = 'fb.1.1766900000000.1234567890';
+    const fbc = 'fb.1.1766900000000.IwAR2abc_DEF-123';
+    const META = { VITE_META_PIXEL_ID: '111222333', META_CAPI_TOKEN: 'synthetic-token' };
+    beforeEach(() => Object.assign(process.env, META));
+    afterEach(() => {
+      for (const name of [...Object.keys(META), 'META_PIXEL_ID', 'META_TEST_EVENT_CODE']) delete process.env[name];
+    });
+
+    it('saves the campaign, and Meta’s ids only when the guest accepted cookies', async () => {
+      world();
+      assert.equal((await book({}, { campaign, adMatch: { fbp, fbc } }, browser)).status, 200);
+      const saved = patches.find((p) => 'campaign' in p)!;
+      assert.equal((saved.campaign as typeof campaign).campaign, 'Golf - Dec');
+      assert.deepEqual(saved.ad_match, { fbc, fbp, ip: '203.0.113.9', ua: 'Mozilla/5.0 Test' });
+      assert.equal(paysoBody!.amount, 1000, 'still sent to pay');
+
+      world();
+      await book({}, { campaign }, browser);
+      assert.ok(!('ad_match' in patches.find((p) => 'campaign' in p)!), 'no cookies, no ids');
+
+      delete process.env.META_CAPI_TOKEN;
+      world();
+      await book({}, { campaign, adMatch: { fbp } }, browser);
+      assert.ok(!('ad_match' in patches.find((p) => 'campaign' in p)!), 'nothing kept while Meta isn’t set up');
+    });
+
+    it('still books when the campaign can’t be saved', async () => {
+      world({ refuse: 'campaign' });
+      const { status, body } = await quietly(() => book({}, { campaign }));
+      assert.equal(status, 200);
+      assert.equal(body.webPaymentUrl, 'https://pay.test/T9');
+    });
+
+    it('reports a paid booking to Meta once, with personal details hashed', async () => {
+      const match = { fbc, fbp, ip: '203.0.113.9', ua: 'Mozilla/5.0 Test' };
+      world({ row: { ...pending, ad_match: match }, inquiry: JSON.stringify(paidRow({ ReferenceNo: INVOICE })) });
+      assert.equal((await call(postback, { query: { refno: INVOICE } })).status, 200);
+      assert.equal(toMeta.length, 1);
+      const [event] = toMeta[0].data as Record<string, any>[];
+      assert.equal(toMeta[0].access_token, 'synthetic-token');
+      assert.ok(sent.some((s) => s.url === 'https://graph.facebook.com/v24.0/111222333/events'));
+      assert.ok(!sent.some((s) => s.url.includes('synthetic-token')), 'the token never goes in a URL');
+      assert.equal(event.event_name, 'Purchase');
+      assert.equal(event.event_id, `golf-booking-${BOOKING}`);
+      assert.equal(event.custom_data.value, 3000);
+      assert.equal(event.custom_data.currency, 'THB');
+      assert.deepEqual(event.user_data.em, [sha256Hex('bo@example.com')]);
+      assert.deepEqual(event.user_data.ph, [sha256Hex('66890001111')]);
+      assert.equal(event.user_data.fbc, fbc);
+      assert.equal(event.user_data.client_ip_address, '203.0.113.9');
+      assert.ok(!JSON.stringify(event).includes('bo@example.com'));
+      assert.ok(
+        patches.some((p) => 'ad_match' in p && p.ad_match === null),
+        'ids cleared once reported',
+      );
+
+      // No ids (cookies declined, or already reported): nothing goes to Meta.
+      world({ inquiry: JSON.stringify(paidRow({ ReferenceNo: INVOICE })) });
+      await call(postback, { query: { refno: INVOICE } });
+      assert.equal(toMeta.length, 0);
+    });
+
+    it('reports a booking with nothing to pay straight away', async () => {
+      world({
+        row: { ...pending, status: 'booked', total: 0, ad_match: { fbp } },
+        activities: DEFAULT_SITE.activities.map((a) =>
+          a.id === 'golf' ? { ...a, options: a.options.map((o) => ({ ...o, price: 0 })) } : a,
+        ),
+      });
+      await book({}, { campaign, adMatch: { fbp } }, browser);
+      assert.equal(toMeta.length, 1);
+    });
   });
 
   it('sends the guest back to the right confirmation page', async () => {

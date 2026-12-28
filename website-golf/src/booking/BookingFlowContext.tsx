@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { bookingCampaign } from '../campaign';
 import { useSite } from '../context/SiteDataContext';
+import { adMatch } from '../metaPixel';
 import { createReservation, ApiError, type Guest, type ReservationStarted } from './api';
 import { isBookableDay, type Flight } from './availability';
 import { findActivity, onlineActivities, pickupFor, rentalsFor, type Activity, type ActivityOption, type SiteData } from './config';
@@ -240,6 +242,8 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
           guest,
           hp,
           elapsedMs,
+          campaign: bookingCampaign(),
+          adMatch: adMatch(),
         });
       } catch (error) {
         return {

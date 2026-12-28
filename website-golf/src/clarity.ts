@@ -1,4 +1,5 @@
 import Clarity from '@microsoft/clarity';
+import { cookiesAccepted, isPrivatePage, LIVE_HOSTS } from './consent';
 
 // Microsoft Clarity (@microsoft/clarity): heatmaps and session recordings,
 // clarity.microsoft.com.
@@ -12,18 +13,8 @@ import Clarity from '@microsoft/clarity';
 //
 // The project ID comes from Clarity → Settings → Overview. Empty = off.
 export const CLARITY_PROJECT_ID = 'zjordwmzg2';
-const LIVE_HOSTS = ['www.hulahulagolfclub.com', 'hulahulagolfclub.com'];
-export const COOKIE_CONSENT_KEY = 'hulahula-golf-cookie-consent';
 
 let started = false;
-
-const consentChoice = () => {
-  try {
-    return window.localStorage.getItem(COOKIE_CONSENT_KEY);
-  } catch {
-    return null;
-  }
-};
 
 /** Tells Clarity whether the visitor accepted cookies. Safe to call when Clarity is off. */
 export function setClarityConsent(granted: boolean) {
@@ -34,10 +25,8 @@ export function setClarityConsent(granted: boolean) {
 
 /** Loads Clarity once, from main.tsx. */
 export function startClarity() {
-  const { hostname, pathname, search } = window.location;
-  if (started || !CLARITY_PROJECT_ID || !LIVE_HOSTS.includes(hostname)) return;
-  if (pathname.startsWith('/admin') || new URLSearchParams(search).has('key')) return;
+  if (started || !CLARITY_PROJECT_ID || !LIVE_HOSTS.includes(window.location.hostname) || isPrivatePage()) return;
   Clarity.init(CLARITY_PROJECT_ID);
   started = true;
-  setClarityConsent(consentChoice() === 'accepted');
+  setClarityConsent(cookiesAccepted());
 }

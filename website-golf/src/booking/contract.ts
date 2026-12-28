@@ -36,6 +36,30 @@ export interface ReservationRequest {
   /** Bot traps: a hidden field people never fill, and how long the form took. */
   hp: string;
   elapsedMs: number;
+  /** The tagged link (ad or campaign) the guest arrived by in the past 30 days, if any. */
+  campaign?: BookingCampaign;
+  /** Meta's browser ids — sent only when the guest accepted cookies and the Meta Pixel is on. */
+  adMatch?: AdMatch;
+}
+
+/** The utm_… tags on the link a guest arrived by, saved with their booking. Empty strings when a tag wasn't there. */
+export interface BookingCampaign {
+  source: string;
+  medium: string;
+  campaign: string;
+  /** The ad, when the link says (utm_content). */
+  content: string;
+  term: string;
+  /** The page they landed on, e.g. "/book". */
+  landing: string;
+  /** When they arrived (ISO). */
+  at: string;
+}
+
+/** Meta's ad-click id (fbc) and browser id (fbp), from its cookies, for reporting a paid booking to Meta. */
+export interface AdMatch {
+  fbc?: string;
+  fbp?: string;
 }
 
 /** The booking as saved, priced by the server. */

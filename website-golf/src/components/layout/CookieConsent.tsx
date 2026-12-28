@@ -1,6 +1,8 @@
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
-import { COOKIE_CONSENT_KEY, setClarityConsent } from '../../clarity';
+import { setClarityConsent } from '../../clarity';
+import { COOKIE_CONSENT_KEY } from '../../consent';
+import { setMetaConsent } from '../../metaPixel';
 import { scrim } from '../../theme';
 import { ClubMark } from '../common/ClubMark';
 
@@ -14,6 +16,7 @@ export function CookieConsent() {
   const resolve = (choice: string) => {
     window.localStorage.setItem(COOKIE_CONSENT_KEY, choice);
     setClarityConsent(choice === 'accepted');
+    setMetaConsent(choice === 'accepted');
     setOpen(false);
   };
 

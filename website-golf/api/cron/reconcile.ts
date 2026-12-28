@@ -10,6 +10,8 @@ import { confirmBookingPayment, sendBookingEmails, updateBookings, type BookingR
 //   • event orders and tee times past their payment window: one last check
 //     with Payso, then marked expired if still unpaid
 //   • paid ones whose emails failed: try again
+//   • Meta's ids (ad_match) on holds that ran out, and on anything over a week
+//     old (Meta takes nothing older): cleared
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!allowMethods(req, res, ['GET'])) return;
   const secret = process.env.CRON_SECRET;
@@ -53,6 +55,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   for (const booking of await rest<BookingRow[]>('/golf_bookings?select=*&paid_at=not.is.null&emailed_at=is.null&limit=50')) {
     if ((await sendBookingEmails(booking)).emailed_at) counts.emailed++;
   }
+  const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60_000).toISOString();
+  await updateBookings(`ad_match=not.is.null&or=(status.in.(expired,cancelled),created_at.lt.${eightDaysAgo})`, { ad_match: null }).catch(
+    (error) => {
+      counts.errors++;
+      console.error('Cron: could not clear ad ids', error);
+    },
+  );
   console.info('Cron reconcile', counts);
   return res.status(200).json(counts);
 }

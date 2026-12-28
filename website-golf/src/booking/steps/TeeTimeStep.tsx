@@ -29,6 +29,7 @@ import { DateStrip } from '../components/DateStrip';
 import { addDays, durationLabel, fromMinutes, krabiNow, shortDayLabel, timeLabel, toMinutes } from '../dates';
 import { fromPrice, money, paymentNote, peopleLabel, plural, pricePerPerson } from '../pricing';
 import { STICKY_TOP } from '../../layoutConstants';
+import { trackMeta } from '../../metaPixel';
 
 type Sheet = { status: 'loading' | 'ready'; slots: Slot[] } | { status: 'error'; slots: Slot[]; error: string };
 
@@ -48,6 +49,11 @@ export function TeeTimeStep() {
   /** Why the time this guest had picked was let go: it closed, or someone else booked it. */
   const [lost, setLost] = useState<string | null>(null);
   const shownKey = useRef('');
+
+  // Meta Pixel (when on): which sport an ad visitor looked at.
+  useEffect(() => {
+    trackMeta('ViewContent', { content_ids: [activity.id], content_name: activity.name, content_type: 'product' });
+  }, [activity.id]);
 
   // The address bar follows the search, so a reload or a shared link shows the same sheet.
   useEffect(() => {

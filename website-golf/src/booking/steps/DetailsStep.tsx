@@ -26,6 +26,7 @@ import { useSite } from '../../context/SiteDataContext';
 import { COUNTRIES, guessCountry } from '../countries';
 import { bookingDepositTerms, depositDetail, money } from '../pricing';
 import { STICKY_TOP } from '../../layoutConstants';
+import { trackMeta } from '../../metaPixel';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^[+()\d\s.-]{6,30}$/;
@@ -44,6 +45,15 @@ export function DetailsStep() {
 
   useEffect(() => {
     if (!guest.country) updateGuest({ country: guessCountry() });
+    // Meta Pixel (when on): times picked, now filling in their details.
+    trackMeta('InitiateCheckout', {
+      content_ids: [activity.id],
+      content_name: activity.name,
+      content_type: 'product',
+      num_items: search.players,
+      value: total,
+      currency: 'THB',
+    });
   }, []);
 
   // Coming back from Payso with the browser's Back button restores this page as it was left.

@@ -27,6 +27,7 @@ import { useSite } from '../context/SiteDataContext';
 import { countryName } from '../booking/countries';
 import { durationLabel, timeLabel } from '../booking/dates';
 import { balanceDue, money, onlineAmount, plural } from '../booking/pricing';
+import { campaignLabel } from './campaigns';
 import { hhmm, supabase, type BookingStatus, type StaffBooking } from './supabase';
 
 const STATUS: Record<BookingStatus, { label: string; color: 'default' | 'success' | 'warning' | 'error' }> = {
@@ -155,6 +156,7 @@ export function BookingCard({ booking: b, onChanged }: { booking: StaffBooking; 
             <Detail label="Ref">
               {b.ref} · {SOURCE[b.source]}
             </Detail>
+            {b.campaign && <Detail label="Came from">{campaignLabel(b.campaign)}</Detail>}
             <Detail label={b.flights?.length ? 'Times' : 'Time'}>
               {b.flights?.length ? b.flights.map((f) => `${timeLabel(f.time)} (${f.players})`).join(' · ') : timeLabel(hhmm(b.start_time))}{' '}
               · about {durationLabel(b.minutes)}

@@ -1,9 +1,10 @@
 import type { Flight } from '../../src/booking/availability.ts';
 import { contactLinks, findActivity, isPrivateTransfer, type SiteData } from '../../src/booking/config.ts';
-import type { Guest, Reservation, ReservationView } from '../../src/booking/contract.ts';
+import type { BookingCampaign, Guest, Reservation, ReservationView } from '../../src/booking/contract.ts';
 import { balanceDue, onlineAmount, type PriceLine } from '../../src/booking/pricing.ts';
 import { rest } from './db.ts';
 import { bookingConfirmation, bookingNotification } from './emails.ts';
+import { metaConfigured, purchaseEvent, sendToMeta, type AdMatchRow } from './meta.ts';
 import { PAID, paidFields, paymentInquiry } from './payso.ts';
 import { emailConfigured, sendTemplate, splitAddresses } from './resend.ts';
 import { loadSite } from './site.ts';
@@ -51,6 +52,10 @@ export interface BookingRow {
   resp_code: string | null;
   emailed_at: string | null;
   emails_claimed_at: string | null;
+  /** The tagged link the guest arrived by (supabase/campaigns.sql). */
+  campaign?: BookingCampaign | null;
+  /** Meta's ids, until the purchase has been reported (supabase/campaigns.sql). */
+  ad_match?: AdMatchRow | null;
 }
 
 export const getBooking = async (filter: string) => (await rest<BookingRow[]>(`/golf_bookings?select=*&${filter}&limit=1`))[0] ?? null;
@@ -113,9 +118,31 @@ export async function confirmBookingPayment(invoiceNo: string, source: 'webhook'
     status: 'booked',
     ...paidFields(booking, inquiry),
   });
-  if (paid) console.info('Tee time paid', paid.ref, source);
+  if (paid) {
+    console.info('Tee time paid', paid.ref, source);
+    await reportPurchase(paid);
+  }
   const current = paid ?? (await getBooking(`id=eq.${booking.id}`));
   return current?.paid_at ? sendBookingEmails(current) : current;
+}
+
+/**
+ * A paid (or free) website booking, to Meta's Conversions API: once, and only
+ * when the guest accepted cookies (then the booking has ad_match). Clearing
+ * ad_match is the claim, so whoever clears it reports it. Never throws.
+ */
+export async function reportPurchase(b: BookingRow): Promise<void> {
+  if (!b.ad_match || !metaConfigured()) return;
+  try {
+    const [claimed] = await updateBookings(`id=eq.${b.id}&ad_match=not.is.null`, { ad_match: null });
+    if (!claimed) return;
+    const site = await loadSite();
+    const name = findActivity(site, b.activity)?.name ?? b.activity;
+    await sendToMeta([purchaseEvent(b, b.ad_match, name, process.env.SITE_URL || 'https://www.hulahulagolfclub.com')]);
+    console.info('Meta purchase reported', b.ref);
+  } catch (error) {
+    console.error('Meta purchase report failed', b.ref, error);
+  }
 }
 
 const CLAIM_STALE_MS = 5 * 60_000;

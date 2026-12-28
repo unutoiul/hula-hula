@@ -26,6 +26,7 @@ import type { Session } from '@supabase/supabase-js';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { linkClick, navigate, useLocation } from '../router';
 import { ActivitiesPage } from './ActivitiesPage';
+import { CampaignsPage } from './CampaignsPage';
 import { EventEditor } from './EventEditor';
 import { EventsPage } from './EventsPage';
 import { OffersPage } from './OffersPage';
@@ -40,6 +41,7 @@ import { AdminContainer } from './ui';
 //   /admin             the day's tee sheet: check-ins, phone and walk-in bookings, blocked times
 //   /admin/events      events and their packages, orders and desk sales
 //   /admin/offers      the promotions on Home, Events & offers and All offers
+//   /admin/campaigns   online bookings by the ad campaign and ad they came from
 //   /admin/activities  activities and their prices, rental clubs
 //   /admin/settings    opening hours, contact details, shuttle, booking rules
 // Staff sign in with the email and password set up for them in the golf
@@ -50,6 +52,7 @@ const PAGES = [
   { path: '/admin', label: 'Tee sheet' },
   { path: '/admin/events', label: 'Events' },
   { path: '/admin/offers', label: 'Offers' },
+  { path: '/admin/campaigns', label: 'Campaigns' },
   { path: '/admin/activities', label: 'Activities & prices' },
   { path: '/admin/settings', label: 'Club settings' },
 ];
@@ -191,6 +194,8 @@ export default function AdminApp() {
           )
         ) : page.path === '/admin/offers' ? (
           <OffersPage />
+        ) : page.path === '/admin/campaigns' ? (
+          <CampaignsPage />
         ) : page.path === '/admin/activities' ? (
           <ActivitiesPage />
         ) : page.path === '/admin/settings' ? (

@@ -68,7 +68,7 @@ export const perPersonDepositTerms = (activity: Pick<Activity, 'deposit' | 'peop
   activity.deposit > 0 ? `A ${depositEach(activity)}` : '';
 
 /** The money columns of a saved booking (supabase/deposits.sql). */
-interface SavedBooking {
+export interface SavedBooking {
   total: number;
   deposit: number;
   paid_at: string | null;

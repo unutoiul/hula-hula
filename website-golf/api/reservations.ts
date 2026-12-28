@@ -9,9 +9,10 @@ import { DbError, rest } from './_lib/db.ts';
 import { allowMethods, queryString, readJsonBody, siteUrl } from './_lib/http.ts';
 import { ACCESS_KEY_PATTERN, BOOKING_REF_PATTERN, invoiceNoFor, newAccessKey, sameHash, sha256Hex } from './_lib/ids.ts';
 import { createPayment, customerEmailFor, isConfigured as paymentConfigured, isTestMode } from './_lib/payso.ts';
+import { readAdMatch, readCampaign } from './_lib/meta.ts';
 import { loadDay } from './_lib/sheet.ts';
 import { loadSite } from './_lib/site.ts';
-import { confirmBookingPayment, getBooking, sendBookingEmails, updateBookings, viewOf } from './_lib/teeTimes.ts';
+import { confirmBookingPayment, getBooking, reportPurchase, sendBookingEmails, updateBookings, viewOf } from './_lib/teeTimes.ts';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^[+()\d\s.-]{6,30}$/;
@@ -105,6 +106,9 @@ async function book(req: VercelRequest, res: VercelResponse) {
   if (transfer && transfer !== pickupFor(time, site.club)) return fail(400, 'Please check the shuttle pick-up.', 'invalid');
   if ((transfer || privateTransfer) && !pickupFrom) return fail(400, 'Please tell us where to pick you up.', 'invalid');
   const experience = activity.askExperience && EXPERIENCE_LEVELS.includes(text(body.experience, 60)) ? text(body.experience, 60) : '';
+  // Which ad or campaign it came from, and (cookies accepted) Meta's ids for reporting it once paid.
+  const campaign = readCampaign(body.campaign);
+  const adMatch = readAdMatch(body.adMatch, req.headers);
 
   try {
     // Real starts on the day's sheet, each still with room for its group (golf_book() checks again, atomically).
@@ -167,16 +171,30 @@ async function book(req: VercelRequest, res: VercelResponse) {
     const origin = siteUrl(req);
     const key = newAccessKey();
     const invoiceNo = invoiceNoFor(ref);
-    const [booking] = await updateBookings(`ref=eq.${ref}`, {
+    const [saved] = await updateBookings(`ref=eq.${ref}`, {
       access_key_hash: sha256Hex(key),
       ...(needsPayment && { invoice_no: invoiceNo, test_payment: isTestMode() }),
     });
+    // On its own, so a problem with it never stops the booking.
+    const tracking = { ...(campaign && { campaign }), ...(adMatch && { ad_match: adMatch }) };
+    const booking = Object.keys(tracking).length
+      ? await updateBookings(`id=eq.${saved.id}`, tracking).then(
+          ([row]) => row ?? saved,
+          (error) => {
+            console.error('Booking campaign not saved', ref, error);
+            return saved;
+          },
+        )
+      : saved;
     const times = flights.map((f) => f.time).join('/');
     console.info('Golf booking saved', ref, activity.id, date, times, players, needsPayment ? 'awaiting payment' : 'nothing to pay');
 
     if (!needsPayment) {
       // Never fails the booking — it's saved, and staff see it in /admin either way.
-      await sendBookingEmails(booking, origin).catch((error) => console.error('Booking emails failed', ref, error));
+      await Promise.all([
+        sendBookingEmails(booking, origin).catch((error) => console.error('Booking emails failed', ref, error)),
+        reportPurchase(booking),
+      ]);
       return res.status(200).json({ ref, key, webPaymentUrl: null } satisfies ReservationStarted);
     }
 

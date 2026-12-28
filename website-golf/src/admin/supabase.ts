@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Flight } from '../booking/availability';
+import type { BookingCampaign } from '../booking/contract';
 import type { PriceLine } from '../booking/pricing';
 
 // The browser's Supabase client, for the staff app at /admin only: signs
@@ -51,6 +52,8 @@ export interface StaffBooking {
   tran_ref: string | null;
   test_payment: boolean;
   flags: string[];
+  /** The tagged link (ad or campaign) a website guest arrived by; null otherwise (supabase/campaigns.sql). */
+  campaign?: BookingCampaign | null;
   created_at: string;
 }
 
