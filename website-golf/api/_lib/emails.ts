@@ -1,3 +1,4 @@
+import { teeTimesLabel } from '../../src/booking/availability.ts';
 import { clubRules, contactLinks, findActivity, rentalName, type SiteData } from '../../src/booking/config.ts';
 import type { EventOrderView, Guest, Reservation } from '../../src/booking/contract.ts';
 import { countryName } from '../../src/booking/countries.ts';
@@ -79,17 +80,20 @@ function summary(r: Reservation, site: SiteData) {
   const activity = findActivity(site, r.activity);
   const people = plural(r.players, activity?.peopleNoun ?? 'player', activity?.peopleNoun === 'person' ? 'people' : 'players');
   const depositBreakdown = activity && r.balance > 0 ? depositDetail(activity, r.players, r.deposit) : '';
+  // A party in groups: each group's tee time, one to a line, and how the party is split.
+  const flights = r.flights?.length ? r.flights : [{ time: r.time, players: r.players }];
+  const groups = flights.length > 1 ? ` in ${flights.length} groups (${flights.map((f) => f.players).join(' + ')})` : '';
   return {
     wear: activity?.wear ?? '',
-    people,
+    people: `${people}${groups}`,
     depositBreakdown,
-    when: `${timeLabel(r.time)} · ${dayLabel(r.date)}`,
+    when: `${teeTimesLabel(flights)} · ${dayLabel(r.date)}`,
     vars: {
       BOOKING_REF: escape(r.ref),
-      TEE_TIME: timeLabel(r.time),
+      TEE_TIME: flights.map((f) => timeLabel(f.time)).join('<br>'),
       TEE_DAY: dayLabel(r.date),
       ACTIVITY: escape(`${r.activityName} · ${r.optionLabel}`),
-      GROUP: escape(`${people} · about ${durationLabel(r.minutes)}`),
+      GROUP: escape(`${people}${groups} · about ${durationLabel(r.minutes)}`),
       LINES_HTML: linesHtml(r.lines),
       TOTAL: escape(money(r.total)),
       PAID_LABEL: escape(bookingPaidLabel(r, depositBreakdown)),

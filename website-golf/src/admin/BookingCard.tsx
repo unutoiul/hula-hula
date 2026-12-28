@@ -21,6 +21,7 @@ import {
 } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 import { ActivityIcon } from '../booking/activityIcons';
+import { teeTimesLabel } from '../booking/availability';
 import { activityName, findActivity, isPrivateTransfer, rentalName } from '../booking/config';
 import { useSite } from '../context/SiteDataContext';
 import { countryName } from '../booking/countries';
@@ -122,7 +123,8 @@ export function BookingCard({ booking: b, onChanged }: { booking: StaffBooking; 
           </Typography>
           <Typography noWrap sx={{ fontSize: 13, color: 'text.secondary' }}>
             {name}
-            {option ? ` · ${option.label}` : ''} · {plural(b.players, 'person', 'people')} ·{' '}
+            {option ? ` · ${option.label}` : ''} · {plural(b.players, 'person', 'people')}
+            {b.flights?.length ? ` in ${b.flights.length} groups` : ''} ·{' '}
             {b.paid_at && balance > 0 ? `${money(balance)} to pay` : money(b.total)}
           </Typography>
         </Box>
@@ -153,8 +155,9 @@ export function BookingCard({ booking: b, onChanged }: { booking: StaffBooking; 
             <Detail label="Ref">
               {b.ref} · {SOURCE[b.source]}
             </Detail>
-            <Detail label="Time">
-              {timeLabel(hhmm(b.start_time))} · about {durationLabel(b.minutes)}
+            <Detail label={b.flights?.length ? 'Times' : 'Time'}>
+              {b.flights?.length ? b.flights.map((f) => `${timeLabel(f.time)} (${f.players})`).join(' · ') : timeLabel(hhmm(b.start_time))}{' '}
+              · about {durationLabel(b.minutes)}
             </Detail>
             {b.phone && <Detail label="Phone">{b.phone}</Detail>}
             {b.email && <Detail label="Email">{b.email}</Detail>}
@@ -286,7 +289,8 @@ export function BookingCard({ booking: b, onChanged }: { booking: StaffBooking; 
         <DialogTitle>Cancel {b.first_name}’s booking?</DialogTitle>
         <DialogContent>
           <Typography>
-            {name} at {timeLabel(hhmm(b.start_time))} for {plural(b.players, 'person', 'people')}. The time opens up again on the website
+            {name} at {b.flights?.length ? teeTimesLabel(b.flights) : timeLabel(hhmm(b.start_time))} for{' '}
+            {plural(b.players, 'person', 'people')}. {b.flights?.length ? 'The times open' : 'The time opens'} up again on the website
             straight away. Let them know — this doesn’t email them.
             {b.paid_at
               ? ` They paid ${online < b.total ? `a ${money(online)} deposit` : money(online)} online, so any refund is made in the Payso control panel.`

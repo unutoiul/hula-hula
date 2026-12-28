@@ -19,7 +19,7 @@ import {
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIcon } from '../booking/activityIcons';
-import { buildSheet, fits, rulesFrom } from '../booking/availability';
+import { buildSheet, fits, rulesFrom, sheetBookingsOf } from '../booking/availability';
 import { findActivity, rentalName, rentalsFor } from '../booking/config';
 import { normaliseRentalSelection, rentalLimit } from '../booking/rentals';
 import { RentalSets } from '../components/activities/RentalCard';
@@ -86,9 +86,7 @@ export function AddBookingDialog({
         activity,
         option,
         date,
-        bookings
-          .filter((b) => b.activity === activity.id)
-          .map((b) => ({ time: hhmm(b.start_time), minutes: b.minutes, players: b.players })),
+        sheetBookingsOf(bookings.filter((b) => b.activity === activity.id)),
         blocks.filter((b) => !b.activity || b.activity === activity.id).map((b) => ({ start: hhmm(b.start_time), end: hhmm(b.end_time) })),
         { rules: rulesFrom(site.club), includePast: true },
       ),

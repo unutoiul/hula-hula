@@ -14,7 +14,8 @@ import { fetchReservation, type ReservationView } from '../api';
 import { useBookingFlow } from '../BookingFlowContext';
 import { downloadIcs, googleCalendarUrl } from '../calendar';
 import { clubRules, findActivity } from '../config';
-import { dayLabel, durationLabel, timeLabel } from '../dates';
+import { teeTimesLabel } from '../availability';
+import { dayLabel, durationLabel, timeLabel, toMinutes } from '../dates';
 import { bookingDepositTerms, depositDetail, money, peopleLabel } from '../pricing';
 import { CARD_PEEK, PineappleGolfer } from '../../components/common/PineappleGolfer';
 
@@ -166,16 +167,19 @@ export function ConfirmationStep() {
 
   const activity = findActivity(site, reservation.activity);
   const depositBreakdown = activity && reservation.balance > 0 ? depositDetail(activity, reservation.players, reservation.deposit) : '';
+  // A party in groups: every group's tee time, and one calendar entry from the first group out to the last one in.
+  const flights = reservation.flights?.length ? reservation.flights : [{ time: reservation.time, players: reservation.players }];
+  const lastStart = toMinutes(flights.at(-1)!.time) - toMinutes(flights[0].time);
   const calendarItem = {
     uid: reservation.ref,
     title: `${reservation.activityName} · ${reservation.optionLabel}`,
     date: reservation.date,
     time: reservation.time,
-    minutes: reservation.minutes,
-    note: `Booking ${reservation.ref}. Please arrive 20–30 minutes early.`,
+    minutes: reservation.minutes + lastStart,
+    note: `Booking ${reservation.ref}${flights.length > 1 ? `, tee times ${teeTimesLabel(flights)}` : ''}. Please arrive 20–30 minutes early.`,
   };
   const whatsappText = encodeURIComponent(
-    `Hi Hula Hula Golf Club! About my booking ${reservation.ref} on ${dayLabel(reservation.date)} at ${timeLabel(reservation.time)}: `,
+    `Hi Hula Hula Golf Club! About my booking ${reservation.ref} on ${dayLabel(reservation.date)} at ${teeTimesLabel(flights)}: `,
   );
 
   return (
@@ -241,11 +245,13 @@ export function ConfirmationStep() {
           </Box>
           <Box>
             <Typography sx={{ fontFamily: fonts.playful, fontSize: { xs: 24, md: 28 }, lineHeight: 1.15, color: 'primary.dark' }}>
-              {timeLabel(reservation.time)} · {dayLabel(reservation.date)}
+              {teeTimesLabel(flights)} · {dayLabel(reservation.date)}
             </Typography>
             <Typography sx={{ mt: 0.5 }}>
               {reservation.activityName} · {reservation.optionLabel} ·{' '}
-              {peopleLabel(activity ?? { peopleNoun: 'player' }, reservation.players)} · about {durationLabel(reservation.minutes)}
+              {peopleLabel(activity ?? { peopleNoun: 'player' }, reservation.players)}
+              {flights.length > 1 ? ` in ${flights.length} groups (${flights.map((f) => f.players).join(' + ')})` : ''} · about{' '}
+              {durationLabel(reservation.minutes)}
             </Typography>
             {reservation.transfer && (
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1, color: 'primary.dark' }}>

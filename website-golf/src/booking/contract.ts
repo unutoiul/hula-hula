@@ -1,4 +1,4 @@
-import type { Slot } from './availability.ts';
+import type { Flight, Slot } from './availability.ts';
 import type { PriceLine } from './pricing.ts';
 
 // What the website and the server (api/) send each other.
@@ -19,8 +19,11 @@ export interface ReservationRequest {
   activity: string;
   option: string;
   date: string;
+  /** The first (or only) tee time. */
   time: string;
   players: number;
+  /** A party bigger than a tee time takes: each group's time and size, adding up to `players`. Left out for one group. */
+  flights?: Flight[];
   rentals: Record<string, number>;
   /** Free shuttle pick-up time ("08:00"), or null when the guest makes their own way. */
   transfer: string | null;
@@ -42,7 +45,10 @@ export interface Reservation {
   activityName: string;
   optionLabel: string;
   date: string;
+  /** The first (or only) tee time. */
   time: string;
+  /** Every group's tee time: one entry unless the party plays in groups. */
+  flights: Flight[];
   minutes: number;
   players: number;
   rentals: Record<string, number>;

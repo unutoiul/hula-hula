@@ -1,5 +1,6 @@
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import East from '@mui/icons-material/East';
+import GroupsRounded from '@mui/icons-material/GroupsRounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import { Alert, Box, Button, Link, Skeleton, Stack, Typography } from '@mui/material';
@@ -10,7 +11,17 @@ import { navigate } from '../../router';
 import { fonts } from '../../theme';
 import { ActivityIcon } from '../activityIcons';
 import { fetchTeeSheet } from '../api';
-import { closedMessage, DAY_PARTS, dayPartOf, fits, type DayPart, type Slot } from '../availability';
+import {
+  closedMessage,
+  DAY_PARTS,
+  dayPartOf,
+  fits,
+  groupsNeeded,
+  playsInGroups,
+  splitParty,
+  type DayPart,
+  type Slot,
+} from '../availability';
 import { bookHref, useBookingFlow } from '../BookingFlowContext';
 import { onlineActivities } from '../config';
 import { BookingSummary } from '../components/BookingSummary';
@@ -23,11 +34,13 @@ type Sheet = { status: 'loading' | 'ready'; slots: Slot[] } | { status: 'error';
 
 // Step 1: what to play, the day and the group, then the tee sheet for that
 // day — every start with how many places are left. Picking one holds it for
-// a few minutes while the rest of the booking is filled in.
+// a few minutes while the rest of the booking is filled in. A party bigger
+// than a tee time takes picks several, and is shared out over them evenly.
 export function TeeTimeStep() {
   const CONTACT = useContact();
   const site = useSite();
-  const { activity, option, search, setSearch, time, selectTime, releaseTime, holdExpired, total, deposit } = useBookingFlow();
+  const { activity, option, search, setSearch, time, flights, ready, selectTime, selectFlights, releaseTime, holdExpired, total, deposit } =
+    useBookingFlow();
   const [sheet, setSheet] = useState<Sheet>({ status: 'loading', slots: [] });
   const [dayPart, setDayPart] = useState<DayPart | 'all'>('all');
   const [attempt, setAttempt] = useState(0);
@@ -82,34 +95,71 @@ export function TeeTimeStep() {
     };
   }, [search.activity, search.option, search.date, attempt, refresh]);
 
-  // Let go of a picked time the fresh sheet no longer offers.
+  // A big party: each picked time takes what room it has (up to a full group), shared out evenly.
+  const grouped = playsInGroups(activity, search.players);
+  const slotAt = (at: string) => sheet.slots.find((s) => s.time === at);
+  const roomAt = (at: string) => Math.min(activity.capacity, slotAt(at)?.spotsLeft ?? 0);
+  const share = (times: string[]) => {
+    const sorted = [...times].sort();
+    const counts = splitParty(search.players, sorted.map(roomAt));
+    return sorted.map((at, i) => ({ time: at, players: counts[i] })).filter((f) => f.players > 0);
+  };
+  const placed = flights.reduce((sum, f) => sum + f.players, 0);
+  const whyGone = (at: string) =>
+    slotAt(at)
+      ? `Sorry — ${timeLabel(at)} has just been booked by someone else. Please pick another time below.`
+      : (closedMessage(search.date, at, site.club.booking.minLeadMinutes) ?? `${timeLabel(at)} can’t be booked online any more.`);
+
+  // Let go of a picked time the fresh sheet no longer offers. A big party
+  // keeps its other times, shared out again over what room they have now.
   useEffect(() => {
-    if (sheet.status !== 'ready' || !time) return;
-    const slot = sheet.slots.find((s) => s.time === time);
-    if (slot && fits(slot, search.players)) return;
-    releaseTime();
+    if (sheet.status !== 'ready' || !flights.length) return;
+    if (!grouped) {
+      const slot = slotAt(flights[0].time);
+      if (slot && fits(slot, search.players)) return;
+      releaseTime();
+      setLost(whyGone(flights[0].time));
+      return;
+    }
+    const gone = flights.filter((f) => roomAt(f.time) === 0);
+    const again = share(flights.filter((f) => roomAt(f.time) > 0).map((f) => f.time));
+    if (JSON.stringify(again) === JSON.stringify(flights)) return;
+    if (again.length) selectFlights(again);
+    else releaseTime();
     setLost(
-      slot
-        ? `Sorry — ${timeLabel(time)} has just been booked by someone else. Please pick another time below.`
-        : (closedMessage(search.date, time, site.club.booking.minLeadMinutes) ?? `${timeLabel(time)} can’t be booked online any more.`),
+      gone.length
+        ? whyGone(gone[0].time)
+        : 'Someone else has just booked part of one of your tee times, so your groups have changed — pick another time for the rest.',
     );
-  }, [sheet, time, search.players]);
-  useEffect(() => {
-    if (time) setLost(null);
-  }, [time]);
+  }, [sheet, flights, search.players]);
+
+  const pickGroupTime = (at: string) => {
+    setLost(null);
+    const times = flights.map((f) => f.time);
+    const next = times.includes(at) ? times.filter((t) => t !== at) : [...times, at];
+    if (next.length) selectFlights(share(next));
+    else releaseTime();
+  };
+  const pickTime = (at: string) => {
+    setLost(null);
+    selectTime(at);
+  };
 
   const visible = sheet.slots.filter((slot) => dayPart === 'all' || dayPartOf(slot.time) === dayPart);
   const openCount = (part: DayPart | 'all') =>
-    sheet.slots.filter((s) => (part === 'all' || dayPartOf(s.time) === part) && fits(s, search.players)).length;
+    sheet.slots.filter(
+      (s) => (part === 'all' || dayPartOf(s.time) === part) && (grouped ? !s.blocked && s.spotsLeft > 0 : fits(s, search.players)),
+    ).length;
   const each = pricePerPerson(activity, option, search.players);
   const goOn = () => {
-    if (time) navigate('/book/extras');
+    if (ready) navigate('/book/extras');
   };
   const continueButton = (
-    <Button fullWidth variant="contained" disabled={!time} onClick={goOn} endIcon={<East />}>
+    <Button fullWidth variant="contained" disabled={!ready} onClick={goOn} endIcon={<East />}>
       Continue
     </Button>
   );
+  const groupNoun = activity.peopleNoun === 'person' ? 'people' : 'players';
   const activities = onlineActivities(site);
   const byMessage = site.activities.filter((a) => !activities.includes(a));
   const people = activity.peopleNoun === 'person' ? 'People' : 'Players';
@@ -133,7 +183,7 @@ export function TeeTimeStep() {
           Pick what you’d like to play and a time that suits. We’ll hold it while you finish booking.
         </Typography>
 
-        {lost && !time && (
+        {lost && !ready && (
           <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setLost(null)}>
             {lost}
           </Alert>
@@ -259,7 +309,12 @@ export function TeeTimeStep() {
           <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 1.5 }}>
             {activity.tagline} · {durationLabel(option.minutes)} · {money(each)} per {activity.peopleNoun}
             {activity.soloPrice ? ` (${money(activity.soloPrice)} on your own)` : ''} · up to {activity.maxPlayers}{' '}
-            {activity.units > 1 ? `per ${activity.slotNoun}` : 'per group'}. Bigger group?{' '}
+            {activity.units > 1
+              ? `per ${activity.slotNoun}`
+              : playsInGroups(activity, activity.maxPlayers)
+                ? `per booking, going out in groups of up to ${activity.capacity}`
+                : 'per group'}
+            . Bigger group?{' '}
             <Link href={CONTACT.whatsapp} target="_blank" rel="noopener noreferrer">
               WhatsApp us
             </Link>{' '}
@@ -290,6 +345,34 @@ export function TeeTimeStep() {
                 </Button>
               ))}
             </Stack>
+          )}
+
+          {grouped && (
+            <Alert severity={ready ? 'success' : 'info'} icon={<GroupsRounded />} sx={{ mb: 2 }} aria-live="polite">
+              {ready ? (
+                <>
+                  <strong>
+                    All {search.players} {groupNoun} have a {activity.slotNoun}:
+                  </strong>{' '}
+                  {flights.map((f) => `${timeLabel(f.time)} (${f.players})`).join(', ')}. Tap a picked time to change it.
+                </>
+              ) : placed ? (
+                <>
+                  <strong>
+                    {placed} of {search.players} {groupNoun} have a {activity.slotNoun}
+                  </strong>{' '}
+                  — pick another time for the other {search.players - placed}.
+                </>
+              ) : (
+                <>
+                  <strong>
+                    {search.players} {groupNoun} play in {groupsNeeded(activity, search.players)} groups.
+                  </strong>{' '}
+                  Each {activity.slotNoun} takes up to {activity.capacity}, so pick {groupsNeeded(activity, search.players)} times — close
+                  together keeps you together. We’ll share your group out evenly.
+                </>
+              )}
+            </Alert>
           )}
 
           <Box aria-busy={sheet.status === 'loading'} aria-live="polite">
@@ -337,19 +420,27 @@ export function TeeTimeStep() {
                   </Box>
                 ) : (
                   <SlotGrid dim={sheet.status === 'loading'}>
-                    {visible.map((slot) => (
-                      <SlotButton
-                        key={slot.time}
-                        slot={slot}
-                        selected={slot.time === time}
-                        players={search.players}
-                        lesson={activity.privateGroup}
-                        slotNoun={activity.slotNoun}
-                        minutes={option.minutes}
-                        price={money(each)}
-                        onSelect={() => selectTime(slot.time)}
-                      />
-                    ))}
+                    {visible.map((slot) => {
+                      const group = flights.find((f) => f.time === slot.time);
+                      return (
+                        <SlotButton
+                          key={slot.time}
+                          slot={slot}
+                          selected={!!group}
+                          players={search.players}
+                          grouped={
+                            grouped
+                              ? { size: group?.players ?? null, canPick: !!group || (placed < search.players && roomAt(slot.time) > 0) }
+                              : null
+                          }
+                          lesson={activity.privateGroup}
+                          slotNoun={activity.slotNoun}
+                          minutes={option.minutes}
+                          price={money(each)}
+                          onSelect={() => (grouped ? pickGroupTime(slot.time) : pickTime(slot.time))}
+                        />
+                      );
+                    })}
                   </SlotGrid>
                 )}
               </>
@@ -387,13 +478,18 @@ export function TeeTimeStep() {
           <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
             <Box>
               <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-                {shortDayLabel(search.date)} · {timeLabel(time)}
+                {shortDayLabel(search.date)} ·{' '}
+                {grouped
+                  ? ready
+                    ? flights.map((f) => timeLabel(f.time)).join(' · ')
+                    : `${placed} of ${search.players} have a time`
+                  : timeLabel(time)}
               </Typography>
               <Typography sx={{ fontFamily: fonts.playful, fontSize: 20 }}>
                 {deposit < total ? `${money(deposit)} deposit` : money(total)}
               </Typography>
             </Box>
-            <Button variant="contained" onClick={goOn} endIcon={<East />}>
+            <Button variant="contained" disabled={!ready} onClick={goOn} endIcon={<East />}>
               Continue
             </Button>
           </Stack>
@@ -462,6 +558,7 @@ function SlotButton({
   slot,
   selected,
   players,
+  grouped,
   lesson,
   slotNoun,
   minutes,
@@ -471,31 +568,37 @@ function SlotButton({
   slot: Slot;
   selected: boolean;
   players: number;
+  /** A big party picking several times: the group this time has (if picked), and whether it can be picked. */
+  grouped: { size: number | null; canPick: boolean } | null;
   lesson: boolean;
   slotNoun: string;
   minutes: number;
   price: string;
   onSelect: () => void;
 }) {
-  const open = fits(slot, players);
+  const open = grouped ? grouped.canPick : fits(slot, players);
+  // Still has room, though maybe not for this party (or the party already has its times).
+  const available = grouped ? !slot.blocked && slot.spotsLeft > 0 : open;
   const bays = slot.baysLeft !== undefined;
   const status = slot.blocked
     ? 'Not available'
-    : bays
-      ? slot.baysLeft
-        ? plural(slot.baysLeft, slotNoun) + ' free'
-        : 'Fully booked'
-      : lesson
-        ? slot.spotsLeft
-          ? `Until ${timeLabel(fromMinutes(toMinutes(slot.time) + minutes))}`
-          : 'Booked'
-        : slot.spotsLeft === 0
-          ? 'Fully booked'
-          : !open
-            ? `Only ${slot.spotsLeft} left`
-            : slot.spotsLeft === slot.capacity
-              ? 'All open'
-              : `${slot.spotsLeft} of ${slot.capacity} open`;
+    : grouped?.size
+      ? `Group of ${grouped.size}`
+      : bays
+        ? slot.baysLeft
+          ? plural(slot.baysLeft, slotNoun) + ' free'
+          : 'Fully booked'
+        : lesson
+          ? slot.spotsLeft
+            ? `Until ${timeLabel(fromMinutes(toMinutes(slot.time) + minutes))}`
+            : 'Booked'
+          : slot.spotsLeft === 0
+            ? 'Fully booked'
+            : !open && !grouped
+              ? `Only ${slot.spotsLeft} left`
+              : slot.spotsLeft === slot.capacity
+                ? 'All open'
+                : `${slot.spotsLeft} of ${slot.capacity} open`;
   return (
     <Box
       component="button"
@@ -519,7 +622,9 @@ function SlotButton({
         borderColor: selected ? 'primary.main' : open ? 'divider' : 'transparent',
         bgcolor: selected ? 'primary.main' : open ? 'background.paper' : 'rgba(23,60,44,.04)',
         color: selected ? 'primary.contrastText' : open ? 'text.primary' : 'text.disabled',
-        transition: 'border-color .2s ease, background-color .2s ease, transform .2s ease',
+        // A party that already has all its times: the others still have room, just not for them.
+        opacity: !open && available ? 0.6 : 1,
+        transition: 'border-color .2s ease, background-color .2s ease, transform .2s ease, opacity .2s ease',
         '&:hover:not(:disabled)': { borderColor: 'primary.main', transform: 'translateY(-2px)' },
       }}
     >
@@ -531,7 +636,7 @@ function SlotButton({
           fontSize: 22,
           lineHeight: 1.1,
           fontVariantNumeric: 'tabular-nums',
-          textDecoration: open ? 'none' : 'line-through',
+          textDecoration: available ? 'none' : 'line-through',
         }}
       >
         {timeLabel(slot.time)}

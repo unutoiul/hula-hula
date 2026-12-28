@@ -1,3 +1,4 @@
+import type { Flight } from '../../src/booking/availability.ts';
 import { contactLinks, findActivity, isPrivateTransfer, type SiteData } from '../../src/booking/config.ts';
 import type { Guest, Reservation, ReservationView } from '../../src/booking/contract.ts';
 import { balanceDue, onlineAmount, type PriceLine } from '../../src/booking/pricing.ts';
@@ -24,6 +25,8 @@ export interface BookingRow {
   start_time: string;
   minutes: number;
   players: number;
+  /** A party playing in groups: each group's tee time. Null for one group. */
+  flights: Flight[] | null;
   rentals: Record<string, number>;
   transfer: string | null;
   pickup_from: string;
@@ -63,6 +66,7 @@ function reservationOf(b: BookingRow, site: SiteData): Reservation {
     optionLabel: activity?.options.find((o) => o.id === b.option)?.label ?? b.option,
     date: b.play_date,
     time: b.start_time.slice(0, 5),
+    flights: b.flights?.length ? b.flights : [{ time: b.start_time.slice(0, 5), players: b.players }],
     minutes: b.minutes,
     players: b.players,
     rentals: b.rentals,

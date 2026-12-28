@@ -1,14 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSite } from '../context/SiteDataContext';
 import { createReservation, ApiError, type Guest, type ReservationStarted } from './api';
-import { isBookableDay } from './availability';
+import { isBookableDay, type Flight } from './availability';
 import { findActivity, onlineActivities, pickupFor, rentalsFor, type Activity, type ActivityOption, type SiteData } from './config';
 import { isISODate, krabiNow } from './dates';
 import { depositFor, priceLines, totalOf, type PriceLine } from './pricing';
 import { normaliseRentalSelection } from './rentals';
 
 // The booking in progress, shared by every step: what's being booked and when,
-// the picked time and how long it's held, extras and the guest's details. Kept
+// the picked time (or a big party's tee times, one per group) and how long
+// it's held, extras and the guest's details. Kept
 // in this tab's sessionStorage, so a reload carries on where it was and closing
 // the tab forgets it. Activities, prices and rules are the live ones staff set
 // in /admin (useSite).
@@ -30,7 +31,8 @@ export type GuestForm = Guest & { acceptedPolicies: boolean };
 
 interface FlowState {
   search: Search;
-  time: string | null;
+  /** The picked tee time as one group, or a big party's groups so far, in time order. Empty: nothing picked. */
+  flights: Flight[];
   heldUntil: number | null;
   extras: Extras;
   guest: GuestForm;
@@ -82,18 +84,29 @@ export const bookHref = (search: Partial<Search>) => {
 
 function load(site: SiteData): FlowState {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as FlowState | null;
+    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as (FlowState & { time?: string | null }) | null;
     if (saved?.search) {
       const held = !!saved.heldUntil && saved.heldUntil > Date.now();
-      return { ...saved, search: normalise(saved.search, site), heldUntil: held ? saved.heldUntil : null, time: held ? saved.time : null };
+      // Saved before parties could play in groups: one time.
+      const flights = Array.isArray(saved.flights)
+        ? saved.flights
+        : saved.time
+          ? [{ time: saved.time, players: saved.search.players }]
+          : [];
+      const { time: _old, ...rest } = saved;
+      return { ...rest, search: normalise(saved.search, site), heldUntil: held ? saved.heldUntil : null, flights: held ? flights : [] };
     }
   } catch {
     /* start fresh */
   }
-  return { search: normalise({}, site), time: null, heldUntil: null, extras: emptyExtras, guest: emptyGuest };
+  return { search: normalise({}, site), flights: [], heldUntil: null, extras: emptyExtras, guest: emptyGuest };
 }
 
 interface BookingFlow extends FlowState {
+  /** The first (or only) picked tee time. */
+  time: string | null;
+  /** Everyone in the party has a tee time. */
+  ready: boolean;
   activity: Activity;
   option: ActivityOption;
   lines: PriceLine[];
@@ -104,6 +117,8 @@ interface BookingFlow extends FlowState {
   holdExpired: boolean;
   setSearch: (change: Partial<Search>) => void;
   selectTime: (time: string) => void;
+  /** A big party's tee times, each with its group: what's picked so far, held together. */
+  selectFlights: (flights: Flight[]) => void;
   releaseTime: () => void;
   updateExtras: (change: Partial<Extras>) => void;
   updateGuest: (change: Partial<GuestForm>) => void;
@@ -124,7 +139,7 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
     if (!Object.keys(initial).length) return loaded;
     const search = normalise({ ...loaded.search, ...initial }, site);
     const same = (Object.keys(search) as (keyof Search)[]).every((k) => search[k] === loaded.search[k]);
-    return same ? loaded : { ...loaded, search, time: null, heldUntil: null };
+    return same ? loaded : { ...loaded, search, flights: [], heldUntil: null };
   });
   const [holdExpired, setHoldExpired] = useState(false);
 
@@ -141,13 +156,16 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
     if (!state.heldUntil) return;
     const id = window.setTimeout(
       () => {
-        setState((s) => ({ ...s, time: null, heldUntil: null }));
+        setState((s) => ({ ...s, flights: [], heldUntil: null }));
         setHoldExpired(true);
       },
       Math.max(0, state.heldUntil - Date.now()),
     );
     return () => window.clearTimeout(id);
   }, [state.heldUntil]);
+
+  const time = state.flights[0]?.time ?? null;
+  const ready = state.flights.length > 0 && state.flights.reduce((sum, f) => sum + f.players, 0) === state.search.players;
 
   const online = onlineActivities(site);
   const activity = findActivity({ activities: online }, state.search.activity) ?? online[0];
@@ -159,29 +177,39 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
         const search = normalise({ ...s.search, ...change }, site);
         const changedActivity = search.activity !== s.search.activity;
         // A different activity, option, day or group size means picking a time again.
-        return { ...s, search, time: null, heldUntil: null, extras: changedActivity ? emptyExtras : { ...s.extras, transfer: null } };
+        return { ...s, search, flights: [], heldUntil: null, extras: changedActivity ? emptyExtras : { ...s.extras, transfer: null } };
       }),
     [site],
   );
 
-  const selectTime = useCallback(
-    (time: string) => {
+  const selectFlights = useCallback(
+    (picked: Flight[]) => {
+      const flights = [...picked].sort((a, b) => a.time.localeCompare(b.time));
+      const first = flights[0]?.time;
       setHoldExpired(false);
       setState((s) => ({
         ...s,
-        time,
-        heldUntil: Date.now() + site.club.booking.holdMinutes * 60_000,
-        extras: { ...s.extras, transfer: s.extras.transfer && pickupFor(time, site.club) === s.extras.transfer ? s.extras.transfer : null },
+        flights,
+        heldUntil: first ? Date.now() + site.club.booking.holdMinutes * 60_000 : null,
+        // The shuttle goes with the first tee time.
+        extras: {
+          ...s.extras,
+          transfer: first && s.extras.transfer && pickupFor(first, site.club) === s.extras.transfer ? s.extras.transfer : null,
+        },
       }));
     },
     [site],
   );
-  const releaseTime = useCallback(() => setState((s) => ({ ...s, time: null, heldUntil: null })), []);
+  const selectTime = useCallback(
+    (time: string) => selectFlights([{ time, players: state.search.players }]),
+    [selectFlights, state.search.players],
+  );
+  const releaseTime = useCallback(() => setState((s) => ({ ...s, flights: [], heldUntil: null })), []);
   const updateExtras = useCallback((change: Partial<Extras>) => setState((s) => ({ ...s, extras: { ...s.extras, ...change } })), []);
   const updateGuest = useCallback((change: Partial<GuestForm>) => setState((s) => ({ ...s, guest: { ...s.guest, ...change } })), []);
-  const startOver = useCallback(() => setState((s) => ({ ...s, time: null, heldUntil: null, extras: emptyExtras })), []);
+  const startOver = useCallback(() => setState((s) => ({ ...s, flights: [], heldUntil: null, extras: emptyExtras })), []);
   const forgetGuest = useCallback(
-    () => setState((s) => ({ ...s, time: null, heldUntil: null, extras: emptyExtras, guest: emptyGuest })),
+    () => setState((s) => ({ ...s, flights: [], heldUntil: null, extras: emptyExtras, guest: emptyGuest })),
     [],
   );
 
@@ -197,12 +225,13 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
 
   const confirm = useCallback(
     async ({ hp, elapsedMs }: { hp: string; elapsedMs: number }) => {
-      if (!state.time) return { error: 'Please pick a time first.' };
+      if (!ready) return { error: 'Please pick a time first.' };
       try {
         const { acceptedPolicies: _accepted, ...guest } = state.guest;
         return await createReservation({
           ...state.search,
-          time: state.time,
+          time: state.flights[0].time,
+          ...(state.flights.length > 1 && { flights: state.flights }),
           rentals,
           transfer: state.extras.transfer,
           privateTransfer: !!state.extras.privateTransfer,
@@ -219,12 +248,14 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
         };
       }
     },
-    [state, rentals],
+    [state, rentals, ready],
   );
 
   const total = totalOf(lines);
   const value: BookingFlow = {
     ...state,
+    time,
+    ready,
     extras: { ...state.extras, rentals },
     activity,
     option,
@@ -234,6 +265,7 @@ export function BookingFlowProvider({ initial, children }: { initial: Partial<Se
     holdExpired,
     setSearch,
     selectTime,
+    selectFlights,
     releaseTime,
     updateExtras,
     updateGuest,

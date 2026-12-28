@@ -4,7 +4,19 @@
 // the browser, in /admin and in the api/ functions.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildSheet, closedMessage, fits, isBookableDay, rulesFrom } from '../src/booking/availability.ts';
+import {
+  buildSheet,
+  closedMessage,
+  fits,
+  groupsNeeded,
+  isBookableDay,
+  playsInGroups,
+  readFlights,
+  rulesFrom,
+  sheetBookingsOf,
+  splitParty,
+  teeTimesLabel,
+} from '../src/booking/availability.ts';
 import {
   clubRules,
   DEFAULT_CLUB,
@@ -155,6 +167,107 @@ describe('the free shuttle', () => {
   });
   it('follows the pick-up times staff set', () => {
     assert.equal(pickupFor('11:00', { ...DEFAULT_CLUB, transfer: { pickups: ['10:00'], leadMinutes: 30 } }), '10:00');
+  });
+});
+
+describe('big groups on several tee times', () => {
+  it('only a party bigger than a tee time plays in groups, and never on the range or in a lesson', () => {
+    assert.equal(playsInGroups(golf, golf.capacity), false);
+    assert.equal(playsInGroups(golf, golf.capacity + 1), true);
+    assert.equal(playsInGroups({ ...range, capacity: 1 }, 5), false);
+    assert.equal(playsInGroups({ ...lesson, capacity: 1 }, 3), false);
+    assert.equal(groupsNeeded({ capacity: 4 }, 9), 3);
+    assert.equal(groupsNeeded({ capacity: 4 }, 8), 2);
+  });
+  it('shares a party out evenly over what room each time has', () => {
+    assert.deepEqual(splitParty(9, [4, 4, 4]), [3, 3, 3]);
+    assert.deepEqual(splitParty(10, [4, 4, 4]), [4, 3, 3]);
+    assert.deepEqual(splitParty(5, [4, 4]), [3, 2]);
+    assert.deepEqual(splitParty(9, [1, 4, 4]), [1, 4, 4]);
+    assert.deepEqual(splitParty(9, [4, 4]), [4, 4], 'not enough room yet: every time filled');
+    assert.deepEqual(splitParty(9, [4, 2, 4]), [4, 2, 3]);
+  });
+  it('reads a booking’s groups only when they add up', () => {
+    assert.deepEqual(readFlights(undefined, '08:00', 3), [{ time: '08:00', players: 3 }], 'one group');
+    assert.deepEqual(
+      readFlights(
+        [
+          { time: '08:20', players: 3 },
+          { time: '08:00', players: 3 },
+          { time: '08:10', players: 3 },
+        ],
+        '08:20',
+        9,
+      ),
+      [
+        { time: '08:00', players: 3 },
+        { time: '08:10', players: 3 },
+        { time: '08:20', players: 3 },
+      ],
+      'put in time order',
+    );
+    assert.equal(
+      readFlights(
+        [
+          { time: '08:00', players: 4 },
+          { time: '08:10', players: 4 },
+        ],
+        '08:00',
+        9,
+      ),
+      null,
+      'one short',
+    );
+    assert.equal(
+      readFlights(
+        [
+          { time: '08:00', players: 5 },
+          { time: '08:00', players: 4 },
+        ],
+        '08:00',
+        9,
+      ),
+      null,
+      'same time twice',
+    );
+    assert.equal(
+      readFlights(
+        [
+          { time: '08:00', players: 9 },
+          { time: '08:10', players: 0 },
+        ],
+        '08:00',
+        9,
+      ),
+      null,
+      'an empty group',
+    );
+    assert.equal(readFlights([{ time: '8am', players: 9 }], '08:00', 9), null);
+    assert.equal(readFlights('08:00', '08:00', 9), null);
+  });
+  it('takes room at every one of a party’s tee times', () => {
+    const party = {
+      start_time: '08:00:00',
+      minutes: 135,
+      players: 9,
+      flights: [
+        { time: '08:00', players: 3 },
+        { time: '08:10', players: 3 },
+        { time: '08:20', players: 3 },
+      ],
+    };
+    const single = { start_time: '08:10:00', minutes: 135, players: 1, flights: null };
+    const bookings = sheetBookingsOf([party, single]);
+    assert.equal(bookings.length, 4);
+    const slots = buildSheet(golf, option(golf, '9'), day, bookings, [], { rules, now });
+    assert.equal(at(slots, '08:00').spotsLeft, 1);
+    assert.equal(at(slots, '08:10').spotsLeft, 0);
+    assert.equal(at(slots, '08:20').spotsLeft, 1);
+    assert.equal(at(slots, '08:30').spotsLeft, golf.capacity);
+  });
+  it('lists the tee times the way the club writes them', () => {
+    assert.equal(teeTimesLabel([{ time: '08:00' }]), '8:00 am');
+    assert.equal(teeTimesLabel([{ time: '08:00' }, { time: '08:10' }, { time: '13:20' }]), '8:00 am, 8:10 am & 1:20 pm');
   });
 });
 

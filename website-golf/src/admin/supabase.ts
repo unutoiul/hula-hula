@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import type { Flight } from '../booking/availability';
 import type { PriceLine } from '../booking/pricing';
 
 // The browser's Supabase client, for the staff app at /admin only: signs
@@ -22,6 +23,8 @@ export interface StaffBooking {
   start_time: string;
   minutes: number;
   players: number;
+  /** A party playing in groups: each group's tee time and size. Null for one group. */
+  flights: Flight[] | null;
   rentals: Record<string, number>;
   transfer: string | null;
   pickup_from: string;

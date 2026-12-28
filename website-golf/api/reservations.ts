@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { buildSheet, closedMessage, fits, isBookableDay, rulesFrom } from '../src/booking/availability.ts';
+import { buildSheet, closedMessage, fits, isBookableDay, playsInGroups, readFlights, rulesFrom } from '../src/booking/availability.ts';
 import { contactLinks, EXPERIENCE_LEVELS, findActivity, pickupFor, rentalsFor } from '../src/booking/config.ts';
 import type { ErrorResponse, Guest, ReservationStarted } from '../src/booking/contract.ts';
-import { isISODate } from '../src/booking/dates.ts';
+import { isISODate, timeLabel } from '../src/booking/dates.ts';
 import { depositFor, priceLines, totalOf } from '../src/booking/pricing.ts';
 import { normaliseRentalSelection, rentalSelectionError } from '../src/booking/rentals.ts';
 import { DbError, rest } from './_lib/db.ts';
@@ -55,23 +55,27 @@ async function book(req: VercelRequest, res: VercelResponse) {
   const activity = found?.bookOnline ? found : undefined;
   const option = activity?.options.find((o) => o.id === text(body.option, 10));
   const date = text(body.date, 10);
-  const time = text(body.time, 5);
   const players = Number(body.players);
+  // One group, or a big party's groups on several tee times; the first is the booking's start.
+  const flights = Number.isInteger(players) && players > 0 ? readFlights(body.flights, text(body.time, 5), players) : null;
+  const time = flights?.[0].time ?? '';
   // Usually a page left open while the start, or the whole day, went by.
   const closed = isISODate(date) && /^\d\d:\d\d$/.test(time) ? closedMessage(date, time, site.club.booking.minLeadMinutes) : null;
   if (closed) return fail(409, closed, 'closed');
   if (
     !activity ||
     !option ||
+    !flights ||
     !isISODate(date) ||
     !isBookableDay(date, site.club.booking.windowDays) ||
     !/^\d\d:\d\d$/.test(time) ||
-    !Number.isInteger(players) ||
     players < activity.minPlayers ||
-    players > activity.maxPlayers
+    players > activity.maxPlayers ||
+    (flights.length > 1 && (!playsInGroups(activity, players) || flights.some((f) => f.players > activity.capacity)))
   ) {
     return fail(400, 'Something about this booking doesn’t add up. Please pick your time again.', 'invalid');
   }
+  const grouped = flights.length > 1;
 
   const g = (body.guest ?? {}) as Record<string, unknown>;
   const guest: Guest = {
@@ -103,10 +107,21 @@ async function book(req: VercelRequest, res: VercelResponse) {
   const experience = activity.askExperience && EXPERIENCE_LEVELS.includes(text(body.experience, 60)) ? text(body.experience, 60) : '';
 
   try {
-    // A real start on the day's sheet, still with room (golf_book() checks again, atomically).
+    // Real starts on the day's sheet, each still with room for its group (golf_book() checks again, atomically).
     const { bookings, blocks } = await loadDay(activity.id, date);
-    const slot = buildSheet(activity, option, date, bookings, blocks, { rules: rulesFrom(site.club) }).find((s) => s.time === time);
-    if (!slot || !fits(slot, players)) return fail(409, 'Sorry — that time was just taken. Please pick another.', 'taken');
+    const sheet = buildSheet(activity, option, date, bookings, blocks, { rules: rulesFrom(site.club) });
+    const gone = flights.find((f) => {
+      const slot = sheet.find((s) => s.time === f.time);
+      return !slot || (grouped ? slot.spotsLeft < f.players : !fits(slot, players));
+    });
+    if (gone)
+      return fail(
+        409,
+        grouped
+          ? `Sorry — ${timeLabel(gone.time)} was just taken. Please pick your tee times again.`
+          : 'Sorry — that time was just taken. Please pick another.',
+        'taken',
+      );
 
     const lines = priceLines(activity, option, players, rentals, site.rentals);
     const total = totalOf(lines);
@@ -125,6 +140,7 @@ async function book(req: VercelRequest, res: VercelResponse) {
           start_time: time,
           minutes: option.minutes,
           players,
+          ...(grouped && { flights }),
           rentals,
           transfer,
           pickup_from: transfer || privateTransfer ? pickupFrom : '',
@@ -155,7 +171,8 @@ async function book(req: VercelRequest, res: VercelResponse) {
       access_key_hash: sha256Hex(key),
       ...(needsPayment && { invoice_no: invoiceNo, test_payment: isTestMode() }),
     });
-    console.info('Golf booking saved', ref, activity.id, date, time, players, needsPayment ? 'awaiting payment' : 'nothing to pay');
+    const times = flights.map((f) => f.time).join('/');
+    console.info('Golf booking saved', ref, activity.id, date, times, players, needsPayment ? 'awaiting payment' : 'nothing to pay');
 
     if (!needsPayment) {
       // Never fails the booking — it's saved, and staff see it in /admin either way.
@@ -166,7 +183,7 @@ async function book(req: VercelRequest, res: VercelResponse) {
     try {
       const { redirectUrl, transactionId } = await createPayment({
         referenceNo: invoiceNo,
-        description: `Hula Hula Golf ${ref} - ${deposit < total ? 'Deposit - ' : ''}${activity.name} ${option.label} x${players} - ${date} ${time}`,
+        description: `Hula Hula Golf ${ref} - ${deposit < total ? 'Deposit - ' : ''}${activity.name} ${option.label} x${players} - ${date} ${times}`,
         amount: deposit,
         email: customerEmailFor(guest.email, contactLinks(site.club.contact).email),
         returnUrl: `${origin}/api/payment/payso-return?booking=${ref}&key=${key}`,

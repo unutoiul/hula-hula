@@ -29,6 +29,81 @@ export interface SheetBlock {
   end: string;
 }
 
+// ── Big groups ──────────────────────────────────────────────────────────────
+// A tee time takes `capacity` people (four on the course). A party bigger than
+// that plays in groups, each on its own tee time: nine players pick three
+// times and go out 3 + 3 + 3. The booking stays one booking — one guest, one
+// payment, one reference — with its groups saved in golf_bookings.flights.
+
+/** One group of a party and its tee time. */
+export interface Flight {
+  time: string;
+  players: number;
+}
+
+/** Whether a party this size has to play in groups on several tee times. Not for bays (the range) or private sessions. */
+export const playsInGroups = (activity: Pick<Activity, 'units' | 'privateGroup' | 'capacity'>, players: number) =>
+  activity.units === 1 && !activity.privateGroup && players > activity.capacity;
+
+/** The fewest tee times a party needs when they're empty. */
+export const groupsNeeded = (activity: Pick<Activity, 'capacity'>, players: number) => Math.ceil(players / activity.capacity);
+
+/**
+ * Shares a party out over the picked times, as evenly as each time's room
+ * allows: nine over three empty times is 3, 3, 3; over times with 1, 4 and 4
+ * left it's 1, 4, 4. In the order given. While the times can't hold everyone
+ * each is filled to its room, so the counts add up to less than `players`.
+ */
+export function splitParty(players: number, rooms: number[]): number[] {
+  const counts = rooms.map(() => 0);
+  for (let left = players; left > 0; left--) {
+    let next = -1;
+    rooms.forEach((room, i) => {
+      if (counts[i] < room && (next < 0 || counts[i] < counts[next])) next = i;
+    });
+    if (next < 0) break;
+    counts[next]++;
+  }
+  return counts;
+}
+
+/**
+ * The groups a booking asks for, checked: real, different times in order,
+ * each with someone in it, adding up to the party. A request without groups
+ * is one group at `time`. Null when they don't add up.
+ */
+export function readFlights(raw: unknown, time: string, players: number): Flight[] | null {
+  if (raw === undefined || raw === null) return [{ time, players }];
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > players) return null;
+  const flights: Flight[] = [];
+  for (const item of raw as { time?: unknown; players?: unknown }[]) {
+    const at = typeof item?.time === 'string' ? item.time : '';
+    const size = Number(item?.players);
+    if (!/^\d\d:\d\d$/.test(at) || !Number.isInteger(size) || size < 1) return null;
+    flights.push({ time: at, players: size });
+  }
+  flights.sort((a, b) => a.time.localeCompare(b.time));
+  if (new Set(flights.map((f) => f.time)).size !== flights.length) return null;
+  return flights.reduce((sum, f) => sum + f.players, 0) === players ? flights : null;
+}
+
+/** Each booking's room on the sheet: a party in groups takes room at each of its tee times. Times as "HH:MM[:SS]". */
+export function sheetBookingsOf(
+  rows: { start_time: string; minutes: number; players: number; flights?: Flight[] | null }[],
+): SheetBooking[] {
+  return rows.flatMap((b) =>
+    b.flights?.length
+      ? b.flights.map((f) => ({ time: f.time.slice(0, 5), minutes: b.minutes, players: f.players }))
+      : [{ time: b.start_time.slice(0, 5), minutes: b.minutes, players: b.players }],
+  );
+}
+
+/** A booking's tee times, one group or several: "8:00 am", or "8:00 am, 8:10 am & 8:20 am". */
+export function teeTimesLabel(flights: { time: string }[]): string {
+  const times = flights.map((f) => timeLabel(f.time));
+  return times.length > 1 ? `${times.slice(0, -1).join(', ')} & ${times.at(-1)}` : (times[0] ?? '');
+}
+
 /** The booking rules from the club settings that shape the sheet. */
 export interface SheetRules {
   windowDays: number;

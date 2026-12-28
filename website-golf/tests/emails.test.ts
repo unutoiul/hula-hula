@@ -38,6 +38,7 @@ const reservation: Reservation = {
   optionLabel: '9 holes',
   date: '2026-11-04',
   time: '08:30',
+  flights: [{ time: '08:30', players: 2 }],
   minutes: 135,
   players: 2,
   rentals: { standard: 1 },
@@ -128,6 +129,23 @@ describe('booking emails (Resend templates)', () => {
     assert.equal(toGuest.PICKUP_DISPLAY, 'block');
     assert.match(toGuest.PICKUP_LINE!, /^Private transfer from Railay &lt;Beach&gt;/);
     assert.match(bookingNotification(car, guest, '', site, DEFAULT_SITE).variables.SHUTTLE!, /agree the price/);
+  });
+
+  it('lists every group’s tee time for a party playing in groups', () => {
+    const party = {
+      ...reservation,
+      players: 9,
+      flights: [
+        { time: '08:30', players: 3 },
+        { time: '08:40', players: 3 },
+        { time: '08:50', players: 3 },
+      ],
+    };
+    const toGuest = bookingConfirmation(party, guest, site, DEFAULT_SITE);
+    assert.equal(toGuest.variables.TEE_TIME, '8:30 am<br>8:40 am<br>8:50 am');
+    assert.match(toGuest.variables.GROUP!, /^9 players in 3 groups \(3 \+ 3 \+ 3\)/);
+    assert.match(toGuest.subject, /8:30 am, 8:40 am & 8:50 am/);
+    assert.match(bookingNotification(party, guest, '', site, DEFAULT_SITE).subject, /\(9\)$/);
   });
 
   it('flags a test payment and a late payment for the club, not the guest', () => {

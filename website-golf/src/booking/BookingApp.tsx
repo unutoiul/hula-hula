@@ -55,15 +55,15 @@ export default function BookingApp() {
 
 function BookingShell() {
   const { pathname, query } = useLocation();
-  const { time } = useBookingFlow();
+  const { time, ready } = useBookingFlow();
   const step = Math.max(
     0,
     STEPS.findIndex((s) => s.path === pathname),
   );
 
-  // Steps can't be skipped: no time held → back to the tee sheet; no booking in the link → no confirmation.
+  // Steps can't be skipped: no time held (or not one for every group) → back to the tee sheet; no booking in the link → no confirmation.
   const blockedTo =
-    (pathname === '/book/extras' || pathname === '/book/details') && !time
+    (pathname === '/book/extras' || pathname === '/book/details') && !ready
       ? '/book'
       : pathname === '/book/confirmation' && !query.get('ref')
         ? '/book'

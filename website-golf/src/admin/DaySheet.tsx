@@ -144,12 +144,20 @@ export function DaySheet({ jumpTo }: { jumpTo: string | null }) {
   const privateTransfers = useMemo(() => active.filter(isPrivateTransfer), [active]);
 
   // The day as one timeline: each start time with its bookings, blocked times slotted in.
+  // A party in groups has its card at its first tee time and a line at each of the others.
   const timeline = useMemo(() => {
     const rows: { time: string; node: ReactNode }[] = [];
     for (const block of shownBlocks)
       rows.push({ time: hhmm(block.start_time), node: <BlockRow key={block.id} block={block} onRemoved={load} /> });
-    for (const booking of shown)
+    for (const booking of shown) {
       rows.push({ time: hhmm(booking.start_time), node: <BookingCard key={booking.id} booking={booking} onChanged={refresh} /> });
+      booking.flights?.slice(1).forEach((flight, i) =>
+        rows.push({
+          time: flight.time,
+          node: <GroupRow key={`${booking.id}-${flight.time}`} booking={booking} group={i + 2} players={flight.players} />,
+        }),
+      );
+    }
     return rows.sort((a, b) => a.time.localeCompare(b.time));
   }, [shown, shownBlocks, load, refresh]);
 
@@ -394,6 +402,30 @@ function Stat({ label, value }: { label: string; value: string }) {
         </Typography>
       </Card>
     </Grid>
+  );
+}
+
+/** A later group of a party playing on several tee times; the booking itself is the card at its first time. */
+function GroupRow({ booking: b, group, players }: { booking: StaffBooking; group: number; players: number }) {
+  return (
+    <Card
+      variant="outlined"
+      sx={{
+        borderRadius: '18px',
+        borderStyle: 'dashed',
+        px: 1.5,
+        py: 1.25,
+        opacity: b.status === 'cancelled' || b.status === 'no_show' ? 0.65 : 1,
+      }}
+    >
+      <Typography sx={{ fontWeight: 700, fontSize: 14, textDecoration: b.status === 'cancelled' ? 'line-through' : 'none' }}>
+        {b.first_name} {b.last_name} · group {group} of {b.flights?.length}
+      </Typography>
+      <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+        {plural(players, 'person', 'people')} · booked with the {timeLabel(hhmm(b.start_time))} group ({b.ref}) — open that card to check in
+        or cancel
+      </Typography>
+    </Card>
   );
 }
 

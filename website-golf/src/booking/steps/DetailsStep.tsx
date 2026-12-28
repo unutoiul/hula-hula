@@ -33,7 +33,7 @@ const PHONE = /^[+()\d\s.-]{6,30}$/;
 // Step 3: who's coming, the club's conditions, and on to payment. The booking
 // is made in the lead player's name; the confirmation goes to their email.
 export function DetailsStep() {
-  const { activity, search, guest, updateGuest, confirm, total, deposit, time } = useBookingFlow();
+  const { activity, search, guest, updateGuest, confirm, total, deposit, ready } = useBookingFlow();
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +69,7 @@ export function DetailsStep() {
     event.preventDefault();
     setTried(true);
     setError(null);
-    if (Object.values(errors).some(Boolean) || !time) return;
+    if (Object.values(errors).some(Boolean) || !ready) return;
     setSending(true);
     const result = await confirm({ hp, elapsedMs: Math.round(performance.now() - startedAt.current) });
     if ('error' in result) {
@@ -261,7 +261,7 @@ export function DetailsStep() {
           </Alert>
         )}
         <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={2} sx={{ mt: 3 }}>
-          <Button type="submit" variant="contained" size="large" disabled={sending || !time}>
+          <Button type="submit" variant="contained" size="large" disabled={sending || !ready}>
             {sending
               ? total > 0
                 ? 'Taking you to secure payment…'

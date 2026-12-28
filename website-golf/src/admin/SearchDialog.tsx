@@ -19,6 +19,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
+import { teeTimesLabel } from '../booking/availability';
 import { activityName } from '../booking/config';
 import { useSite } from '../context/SiteDataContext';
 import { shortDayLabel, timeLabel } from '../booking/dates';
@@ -109,8 +110,8 @@ export function SearchDialog({ open, onClose, onPick }: { open: boolean; onClose
                   {b.status !== 'booked' && <Chip size="small" label={b.status.replace('_', ' ')} />}
                 </Stack>
                 <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
-                  {shortDayLabel(b.play_date)} · {timeLabel(hhmm(b.start_time))} · {activityName(site, b.activity)} ·{' '}
-                  {plural(b.players, 'person', 'people')} · {b.ref}
+                  {shortDayLabel(b.play_date)} · {b.flights?.length ? teeTimesLabel(b.flights) : timeLabel(hhmm(b.start_time))} ·{' '}
+                  {activityName(site, b.activity)} · {plural(b.players, 'person', 'people')} · {b.ref}
                 </Typography>
               </CardActionArea>
             </Card>

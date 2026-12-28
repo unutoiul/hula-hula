@@ -27,7 +27,8 @@ function Fact({ label, muted, children }: { label: string; muted?: boolean; chil
 // on the picked time, the price, and what's paid now against what's left for
 // the club.
 export function BookingSummary({ action }: { action?: ReactNode }) {
-  const { activity, option, search, time, lines, total, deposit, extras } = useBookingFlow();
+  const { activity, option, search, time, flights, lines, total, deposit, extras } = useBookingFlow();
+  const startLabel = activity.slotNoun === 'tee time' ? 'Tee time' : 'Start';
   const secondsLeft = useHoldSecondsLeft();
   const balance = total - deposit;
 
@@ -72,8 +73,20 @@ export function BookingSummary({ action }: { action?: ReactNode }) {
 
       <Box sx={{ mt: 2.25, display: 'grid', gridTemplateColumns: 'repeat(3, auto)', justifyContent: 'space-between', columnGap: 1.5 }}>
         <Fact label="Day">{shortDayLabel(search.date)}</Fact>
-        <Fact label={activity.slotNoun === 'tee time' ? 'Tee time' : 'Start'} muted={!time}>
-          {time ? timeLabel(time) : 'Pick a time'}
+        <Fact label={flights.length > 1 ? `${startLabel}s` : startLabel} muted={!time}>
+          {/* A party in groups: each group's time and size, one to a line. */}
+          {flights.length > 1
+            ? flights.map((f) => (
+                <Box component="span" key={f.time} sx={{ display: 'block' }}>
+                  {timeLabel(f.time)}{' '}
+                  <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary' }}>
+                    ({f.players})
+                  </Box>
+                </Box>
+              ))
+            : time
+              ? timeLabel(time)
+              : 'Pick a time'}
         </Fact>
         <Fact label="Group">{peopleLabel(activity, search.players)}</Fact>
       </Box>
@@ -96,7 +109,7 @@ export function BookingSummary({ action }: { action?: ReactNode }) {
         >
           <TimerOutlined sx={{ fontSize: 18 }} />
           <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
-            We’re holding this time for you ·{' '}
+            We’re holding {flights.length > 1 ? 'these times' : 'this time'} for you ·{' '}
             <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>
               {clock(secondsLeft)}
             </Box>
