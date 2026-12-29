@@ -12,15 +12,18 @@ import { timeLabel } from '../../booking/dates';
 import { money } from '../../booking/pricing';
 import { useContact, useSite } from '../../context/SiteDataContext';
 import { SECTION_SCROLL_OFFSET, SECTION_Y } from '../../layoutConstants';
+import { directionsUrl, mapsConfigured } from '../../maps';
 import { QuickBook } from '../booking/QuickBook';
 import { MetaLabel } from '../common/MetaLabel';
 import { Reveal } from '../common/ScrollMotion';
 import { SunDoodle } from '../common/VacationDecor';
+import { GettingHere } from './GettingHere';
 
 // Planning the day: where the club is, the free shuttle, the few things worth
 // knowing before you come — and the tee time search again, right where the
-// decision gets made.
-export function VisitSection() {
+// decision gets made. `map` adds the drive from the guest's hotel (the Visit
+// page only: each map shown counts towards the Google bill).
+export function VisitSection({ map = false }: { map?: boolean }) {
   const CONTACT = useContact();
   const { club, rentals } = useSite();
   const cheapestRental = rentals.length ? Math.min(...rentals.map((r) => r.price)) : null;
@@ -94,9 +97,12 @@ export function VisitSection() {
               justifyContent={{ xs: 'center', lg: 'flex-start' }}
               sx={{ mt: 3 }}
             >
-              <Button href={CONTACT.maps} target="_blank" rel="noopener noreferrer" variant="outlined" startIcon={<MapOutlined />}>
-                Get directions
-              </Button>
+              {/* The map below has its own. */}
+              {!(map && mapsConfigured) && (
+                <Button href={directionsUrl()} target="_blank" rel="noopener noreferrer" variant="outlined" startIcon={<MapOutlined />}>
+                  Get directions
+                </Button>
+              )}
               <Typography sx={{ fontSize: 14, color: 'text.secondary', textAlign: 'center' }}>
                 Making a holiday of it? Stay with us at{' '}
                 <Link href={CONTACT.resort} target="_blank" rel="noopener" sx={{ fontWeight: 700 }}>
@@ -107,6 +113,7 @@ export function VisitSection() {
             </Stack>
           </Reveal>
         </Stack>
+        {map && <GettingHere />}
       </Container>
     </Box>
   );

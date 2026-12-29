@@ -77,7 +77,7 @@ export default function ExplorePages({ path }: { path: string }) {
       )}
       {path === '/clubhouse' && <ClubhouseSection showIntro={false} />}
       {path === '/gallery' && <GallerySection showIntro={false} />}
-      {path === '/visit' && <VisitSection />}
+      {path === '/visit' && <VisitSection map />}
       {(path === '/visit' || path === '/contact') && <ContactSection />}
     </PublicPageLayout>
   );
