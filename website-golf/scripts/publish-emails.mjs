@@ -80,6 +80,7 @@ const TEMPLATES = [
       { key: 'EXPERIENCE', type: 'string', fallback_value: 'Not asked' },
       { key: 'RENTALS', type: 'string', fallback_value: 'None' },
       { key: 'SHUTTLE', type: 'string', fallback_value: 'Making their own way' },
+      { key: 'CAME_FROM', type: 'string', fallback_value: 'Not known (no tagged link)' },
       { key: 'NOTES', type: 'string', fallback_value: 'None' },
       { key: 'WHATSAPP_URL', type: 'string', fallback_value: 'https://wa.me/' },
       { key: 'WHATSAPP_DISPLAY', type: 'string', fallback_value: HIDDEN },

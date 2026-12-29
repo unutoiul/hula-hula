@@ -100,8 +100,21 @@ describe('booking emails (Resend templates)', () => {
   it('leaves optional details out, so the template shows its fallback', () => {
     const plain = { ...reservation, transfer: null, rentals: {} };
     const club = bookingNotification(plain, { ...guest, handicap: '', notes: '' }, '', site, DEFAULT_SITE).variables;
-    for (const key of ['HANDICAP', 'EXPERIENCE', 'RENTALS', 'SHUTTLE', 'NOTES']) assert.equal(club[key], undefined, key);
+    for (const key of ['HANDICAP', 'EXPERIENCE', 'RENTALS', 'SHUTTLE', 'NOTES', 'CAME_FROM']) assert.equal(club[key], undefined, key);
     assert.equal(bookingConfirmation(plain, guest, site, DEFAULT_SITE).variables.PICKUP_DISPLAY, undefined);
+  });
+
+  it('tells the club, not the guest, where the booking came from', () => {
+    const from = { source: 'google', medium: '', campaign: 'business-profile', content: '', term: '', landing: '/book', at: '2026-12-29T03:00:00Z' };
+    const cameFrom = (campaign: typeof from | null) =>
+      bookingNotification(reservation, guest, '', site, DEFAULT_SITE, [], campaign).variables.CAME_FROM;
+    assert.equal(cameFrom(from), 'Google · business-profile');
+    assert.equal(
+      cameFrom({ ...from, source: 'facebook', campaign: 'Golf <Dec>', content: 'Video 1' }),
+      'Facebook · Golf &lt;Dec&gt; · ad Video 1',
+    );
+    assert.equal(cameFrom(null), undefined);
+    assert.ok(!('CAME_FROM' in bookingConfirmation(reservation, guest, site, DEFAULT_SITE).variables));
   });
 
   it('shows the deposit paid and what is left to pay at the club', () => {

@@ -192,7 +192,7 @@ export async function sendBookingEmails(
       to: splitAddresses(process.env.GOLF_BOOKINGS_TO || contact.email),
       bcc: splitAddresses(process.env.GOLF_BOOKINGS_BCC ?? ''),
       replyTo: claimed.email,
-      ...bookingNotification(reservation, guest, claimed.experience, url, site, claimed.flags),
+      ...bookingNotification(reservation, guest, claimed.experience, url, site, claimed.flags, claimed.campaign),
       idempotencyKey: `golf-booking-${claimed.ref}-club`,
     }),
   ]);

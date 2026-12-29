@@ -1,6 +1,7 @@
+import { campaignLabel } from '../../src/admin/campaigns.ts';
 import { teeTimesLabel } from '../../src/booking/availability.ts';
 import { clubRules, contactLinks, findActivity, rentalName, type SiteData } from '../../src/booking/config.ts';
-import type { EventOrderView, Guest, Reservation } from '../../src/booking/contract.ts';
+import type { BookingCampaign, EventOrderView, Guest, Reservation } from '../../src/booking/contract.ts';
 import { countryName } from '../../src/booking/countries.ts';
 import { dayLabel, durationLabel, timeLabel } from '../../src/booking/dates.ts';
 import { bookingDepositTerms, depositDetail, money, plural, type PriceLine } from '../../src/booking/pricing.ts';
@@ -138,6 +139,7 @@ export function bookingNotification(
   siteUrl: string,
   site: SiteData,
   flags: string[] = [],
+  campaign?: BookingCampaign | null,
 ): TemplateMessage {
   const { people, when, vars } = summary(r, site);
   const { vars: club } = clubDetails(site, siteUrl);
@@ -171,6 +173,8 @@ export function bookingNotification(
         : r.transfer
           ? escape(`Free shuttle: ${timeLabel(r.transfer)} pick-up from ${r.pickupFrom}`)
           : undefined,
+      // The guest's own link says this, so it's escaped like anything they typed.
+      CAME_FROM: campaign ? escape(campaignLabel(campaign)) : undefined,
       NOTES: guest.notes ? clip(escape(guest.notes).replace(/\n/g, '<br>')) : undefined,
       WHATSAPP_URL: whatsapp,
       WHATSAPP_DISPLAY: whatsapp ? 'inline-block' : undefined,
