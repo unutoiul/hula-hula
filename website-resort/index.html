@@ -16,5 +16,151 @@
     <div id="root"></div>
     <noscript>Hula Hula Resort, Ao Nang, Krabi. Please enable JavaScript to explore our resort and book a stay, or contact reservations at reservation@hulahularesort.com or +66 96 123 0789.</noscript>
     <script type="module" src="/src/main.tsx"></script>
+<!-- Mirai metasearch tracking for Hula Hula Resort. Insert once in the HTML of every page of hulahularesort.com, including the /book pages.
+     On each page load it calls Mirai; when the booking confirmation pushes the "purchase" event to the dataLayer, it sends the booking to Mirai. -->
+<script type="text/javascript">
+(function () {
+  var CHAIN = "BLUETRENDY";
+  var HOTEL = "hulahula";
+  var CONNECTIVITY = "https://metas.mirai.com/connectivity";
+  var ERROR_URL = "https://reservation.mirai.com/XMAS/reservation/trackPixelError";
+
+  if (window.MiraiTrackingStarted) {
+    return;
+  }
+  window.MiraiTrackingStarted = true;
+
+  var meta = window.MiraiMeta = window.MiraiMeta || {};
+  meta.chainName = CHAIN;
+  meta.hotelId = HOTEL;
+
+  function load(src) {
+    var script = document.createElement("script");
+    script.type = "text/javascript";
+    script.async = true;
+    script.src = src;
+    (document.body || document.head || document.documentElement).appendChild(script);
+  }
+
+  function reportError(err, transactionId, origin) {
+    try {
+      new Image().src = ERROR_URL + "?o=GTM_" + CHAIN + "&t=" + encodeURIComponent(transactionId || "undefined")
+        + (origin ? "&u=" + origin : "") + "&n=" + encodeURIComponent(err && err.name) + "&m=" + encodeURIComponent(err && err.message);
+    } catch (ignored) {}
+  }
+
+  function purchaseOf(entry) {
+    if (!entry || typeof entry !== "object") {
+      return null;
+    }
+    if (entry.event === "purchase" && entry.ecommerce && typeof entry.ecommerce === "object") {
+      return entry.ecommerce;
+    }
+    if (entry[0] === "event" && entry[1] === "purchase" && entry[2] && typeof entry[2] === "object") {
+      return entry[2];
+    }
+    return null;
+  }
+
+  function day(value) {
+    var parts = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+    return parts ? { text: parts[1] + "-" + parts[2] + "-" + parts[3], utc: Date.UTC(+parts[1], +parts[2] - 1, +parts[3]) } : null;
+  }
+
+  function reservationOf(purchase) {
+    var checkin = day(purchase.check_in);
+    var checkout = day(purchase.check_out);
+    var total = parseFloat(purchase.value);
+    var rooms = parseInt(purchase.rooms, 10);
+    var reservation = {
+      chainName: CHAIN,
+      hotelId: HOTEL,
+      transactionId: purchase.transaction_id ? String(purchase.transaction_id) : "",
+      checkin: checkin ? checkin.text : "",
+      checkout: checkout ? checkout.text : "",
+      nights: checkin && checkout ? Math.round((checkout.utc - checkin.utc) / 864e5) : 0,
+      rooms: rooms > 0 ? rooms : 1,
+      currency: purchase.currency || "",
+      totalPriceWithTaxes: total,
+      totalPriceWithoutTaxes: total // Mirai works out the net price with the tax rate of the hotel
+    };
+    if (!reservation.transactionId || !reservation.checkin || !reservation.checkout || !(reservation.nights > 0)
+        || !reservation.currency || !(total > 0)) {
+      throw new Error("Incomplete purchase: transaction_id=" + purchase.transaction_id + " check_in=" + purchase.check_in
+        + " check_out=" + purchase.check_out + " currency=" + purchase.currency + " value=" + purchase.value);
+    }
+    return reservation;
+  }
+
+  var seen = {};
+  var found = [];
+  var dataLayerRead = null;
+  var position = 0;
+
+  function readDataLayer() {
+    var dataLayer = window.dataLayer;
+    if (!dataLayer || typeof dataLayer.length !== "number") {
+      return;
+    }
+    if (dataLayer !== dataLayerRead) {
+      dataLayerRead = dataLayer;
+      position = 0;
+    }
+    for (; position < dataLayer.length; position++) {
+      var purchase = purchaseOf(dataLayer[position]);
+      var id = purchase && purchase.transaction_id ? String(purchase.transaction_id) : "";
+      if (!purchase || seen[id]) {
+        continue;
+      }
+      seen[id] = true;
+      try {
+        found.push(reservationOf(purchase));
+      } catch (err) {
+        reportError(err, id);
+      }
+    }
+  }
+
+  function sendConfirmation() {
+    var first = found[0];
+    for (var key in first) {
+      meta[key] = first[key];
+    }
+    for (var i = 1; i < found.length; i++) {
+      meta[i] = found[i];
+    }
+    load(CONNECTIVITY + "/confirmation/b2c?chainName=" + CHAIN + "&chainIdHotel=" + HOTEL
+      + "&transactionId=" + encodeURIComponent(first.transactionId) + (found.length > 1 ? "&nextTransactionPos=1" : ""));
+  }
+
+  try {
+    load(CONNECTIVITY + "/gtag/b2c?chainName=" + CHAIN + "&chainIdHotel=" + HOTEL);
+  } catch (err) {
+    reportError(err, null, "gtag");
+  }
+
+  var waiting = false;
+  var poll = setInterval(function () {
+    try {
+      readDataLayer();
+      if (found.length && !waiting) {
+        waiting = true;
+        setTimeout(function () {
+          clearInterval(poll);
+          try {
+            readDataLayer();
+            sendConfirmation();
+          } catch (err) {
+            reportError(err, found[0] && found[0].transactionId);
+          }
+        }, 1000);
+      }
+    } catch (err) {
+      clearInterval(poll);
+      reportError(err);
+    }
+  }, 1000);
+})();
+</script>
   </body>
 </html>

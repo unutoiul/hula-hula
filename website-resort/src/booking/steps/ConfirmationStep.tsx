@@ -8,6 +8,7 @@ import { fonts } from '../../theme';
 import { ApiError, fetchStatus } from '../api';
 import { accessKeyStore, useBookingFlow } from '../BookingFlowContext';
 import { dayLabel, guestsLabel, money, nightsLabel, plural } from '../format';
+import { pushPurchase } from '../purchaseTracking';
 
 const POLL_FOR_MS = 2 * 60_000;
 
@@ -69,9 +70,12 @@ export function ConfirmationStep() {
     // The key is read once; `query` only changes when the key is tidied away.
   }, [ref]);
 
-  // Once it's confirmed, nothing about the guest needs to stay in the browser.
+  // Once it's confirmed: tell Mirai's tracking (once per booking), and nothing
+  // about the guest needs to stay in the browser.
   useEffect(() => {
-    if (status?.status === 'confirmed' && !forgotten.current) {
+    if (status?.status !== 'confirmed') return;
+    pushPurchase(status);
+    if (!forgotten.current) {
       forgotten.current = true;
       forgetBooking();
     }
